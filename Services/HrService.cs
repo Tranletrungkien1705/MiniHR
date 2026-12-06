@@ -14,6 +14,7 @@ public interface IHrService
     Task<List<Employee>> EmployeesAsync(string? q, int? deptId);
     Task<Employee?> GetEmployeeAsync(int id);
     Task<int> CreateEmployeeAsync(Employee e);
+    Task<Employee?> UpdateEmployeeAsync(int id, string? fullName, string? position, int? departmentId, string? phone, string? email, decimal? baseSalary, int? annualLeaveDays, EmpStatus? status);
     Task<List<LeaveRequest>> LeavesAsync(LeaveStatus? status);
     Task<int> FileLeaveAsync(LeaveRequest l);
     Task<(bool ok, string msg)> ApproveLeaveAsync(int id, bool approve);
@@ -46,7 +47,11 @@ public class HrService(AppDbContext db) : IHrService
     {
         var query = db.Employees.Include(e => e.Department).AsQueryable();
         if (deptId.HasValue) query = query.Where(e => e.DepartmentId == deptId.Value);
-        if (!string.IsNullOrWhiteSpace(q)) query = query.Where(e => e.FullName.Contains(q) || e.Code.Contains(q) || (e.Phone ?? "").Contains(q));
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var pat = $"%{q.Trim()}%";
+            query = query.Where(e => EF.Functions.Like(e.FullName, pat) || EF.Functions.Like(e.Code, pat) || (e.Phone != null && EF.Functions.Like(e.Phone, pat)));
+        }
         return await query.OrderBy(e => e.Code).ToListAsync();
     }
     public Task<Employee?> GetEmployeeAsync(int id) =>
@@ -55,6 +60,22 @@ public class HrService(AppDbContext db) : IHrService
     {
         if (string.IsNullOrWhiteSpace(e.Code)) e.Code = $"NV{await db.Employees.CountAsync() + 1:D4}";
         db.Employees.Add(e); await db.SaveChangesAsync(); return e.Id;
+    }
+
+    public async Task<Employee?> UpdateEmployeeAsync(int id, string? fullName, string? position, int? departmentId, string? phone, string? email, decimal? baseSalary, int? annualLeaveDays, EmpStatus? status)
+    {
+        var e = await db.Employees.Include(x => x.Department).FirstOrDefaultAsync(x => x.Id == id);
+        if (e == null) return null;
+        if (!string.IsNullOrWhiteSpace(fullName)) e.FullName = fullName.Trim();
+        if (position != null) e.Position = string.IsNullOrWhiteSpace(position) ? null : position.Trim();
+        if (departmentId.HasValue) e.DepartmentId = departmentId.Value > 0 ? departmentId.Value : null;
+        if (phone != null) e.Phone = string.IsNullOrWhiteSpace(phone) ? null : phone.Trim();
+        if (email != null) e.Email = string.IsNullOrWhiteSpace(email) ? null : email.Trim();
+        if (baseSalary.HasValue && baseSalary.Value >= 0) e.BaseSalary = baseSalary.Value;
+        if (annualLeaveDays.HasValue && annualLeaveDays.Value >= 0) e.AnnualLeaveDays = annualLeaveDays.Value;
+        if (status.HasValue) e.Status = status.Value;
+        await db.SaveChangesAsync();
+        return e;
     }
 
     public async Task<List<LeaveRequest>> LeavesAsync(LeaveStatus? status)

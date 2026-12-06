@@ -99,4 +99,37 @@ public class HrServiceTests
             Assert.Equal(1, d.Headcount);
         }
     }
+
+    [Fact]
+    public async Task UpdateEmployee_ChangesProfileAndStatus()
+    {
+        var (db, svc, conn) = NewSvc(); using (conn)
+        {
+            var id = await NewEmp(svc, 12_000_000);
+            var updated = await svc.UpdateEmployeeAsync(id, "NV A Updated", "Trưởng nhóm", null, "0909999999", "a@vinacore.vn", 18_000_000, 15, EmpStatus.OnLeave);
+            Assert.NotNull(updated);
+            Assert.Equal("NV A Updated", updated!.FullName);
+            Assert.Equal(18_000_000m, updated.BaseSalary);
+            Assert.Equal(EmpStatus.OnLeave, updated.Status);
+        }
+    }
+
+    [Fact]
+    public async Task ClosePayroll_And_CheckInOut_Work()
+    {
+        var (db, svc, conn) = NewSvc(); using (conn)
+        {
+            var eid = await NewEmp(svc, 15_000_000);
+            var (ciOk, _) = await svc.CheckInAsync(eid);
+            Assert.True(ciOk);
+            var (coOk, _) = await svc.CheckOutAsync(eid);
+            Assert.True(coOk);
+
+            var (ok, _, pid) = await svc.RunPayrollAsync("2026-09");
+            Assert.True(ok);
+            await svc.ClosePayrollAsync(pid);
+            var run = await svc.GetPayrollAsync(pid);
+            Assert.True(run!.Closed);
+        }
+    }
 }
