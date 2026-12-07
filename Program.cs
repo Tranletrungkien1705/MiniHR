@@ -44,6 +44,7 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
+app.UseDefaultFiles();
 app.UseStaticFiles();
 app.MapGet("/healthz", () => "ok");
 app.MapGet("/api/headcount", async (IHrService svc) => Results.Ok(new { headcount = (await svc.DashboardAsync()).Headcount }));
@@ -105,6 +106,7 @@ app.MapPost("/api/import/employees", async (List<ImportEmpDto> rows, AppDbContex
 });
 
 app.MapControllerRoute(name: "default", pattern: "{controller=Home}/{action=Index}/{id?}");
+app.MapFallbackToFile("index.html");
 app.Run();
 
 record RegisterOrgDto(string Name);
