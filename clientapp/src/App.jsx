@@ -141,6 +141,8 @@ function ShellLayout() {
             </div>
             <div className="subbar-right">
               <div className="topbar-pill"><span className="muted">Đơn vị:</span><b>{orgName}</b></div>
+              <a href={api.exportExcelUrl()} className="btn xs ghost">Xuất Excel (.xlsx)</a>
+              <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn xs ghost">In / Tải PDF</a>
               <a href="/swagger" target="_blank" rel="noreferrer" className="btn xs ghost">Swagger</a>
             </div>
           </div>
@@ -191,6 +193,9 @@ function Dashboard() {
     <>
       <div className="toolbar">
         <div><h1>Tổng quan Nhân sự & Tiền lương</h1><div className="muted">Theo dõi quân số, chuyên cần tháng {period}, đơn nghỉ phép chờ duyệt và quỹ lương.</div></div>
+        <div className="sp" />
+        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
+        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
       </div>
       <Flash msg={msg} onClose={() => setMsg(null)} />
       <div className="kpi-grid">
@@ -253,18 +258,21 @@ function Employees() {
         <select style={{ maxWidth: 170 }} value={dept} onChange={e => setDept(e.target.value)}><option value="">— Phòng ban —</option>{depts.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
         <input style={{ maxWidth: 210 }} placeholder="Tìm tên / mã / SĐT…" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && load()} />
         <button type="button" className="btn ghost sm" onClick={load}>Tìm</button>
+        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
+        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
         <button type="button" className="btn sm" onClick={() => setShowNew(true)}>+ Thêm NV</button>
       </div>
       <Flash msg={msg} onClose={() => setMsg(null)} />
       <div className="card" style={{ padding: 0 }}>
         <div className="table-wrap">
-          <table><thead><tr><th>Mã</th><th>Họ tên</th><th>Chức vụ</th><th>Phòng ban</th><th>SĐT</th><th className="right">Lương CB</th><th>Trạng thái</th></tr></thead>
+          <table><thead><tr><th>Mã</th><th>Họ tên</th><th>Chức vụ</th><th>Phòng ban</th><th>SĐT</th><th className="right">Lương CB</th><th>Trạng thái</th><th className="right">Phiếu lương</th></tr></thead>
             <tbody>{rows.map(e => (
               <tr key={e.id} className="clickable" onClick={() => setOpenId(e.id)}>
                 <td className="mono"><b>{e.code}</b></td><td><b>{e.fullName}</b></td><td>{e.position || '—'}</td><td>{e.dept || '—'}</td>
                 <td className="mono">{e.phone || '—'}</td><td className="right tnum">{fmtMoney(e.baseSalary)}</td><td><Badge text={e.statusText} css={e.statusCss} /></td>
+                <td className="right" onClick={ev => ev.stopPropagation()}><a href={api.exportPayslipUrl(e.id)} target="_blank" rel="noreferrer" className="btn xs ghost">In / Tải PDF</a></td>
               </tr>))}
-              {rows.length === 0 && <tr><td colSpan={7} className="muted center" style={{ padding: 24 }}>Chưa có nhân viên phù hợp.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={8} className="muted center" style={{ padding: 24 }}>Chưa có nhân viên phù hợp.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -318,7 +326,10 @@ function EmpDrawer({ id, depts, onClose, onUpdated }) {
       title={e ? e.fullName : 'Đang tải…'}
       subtitle={e ? `${e.position || 'Nhân viên'} · ${e.dept || 'Chưa phân phòng ban'}` : ''}
       footer={e && <>
-        <button type="button" className="btn ghost sm" onClick={quickCheckIn}>Chấm vào hôm nay</button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button type="button" className="btn ghost sm" onClick={quickCheckIn}>Chấm vào hôm nay</button>
+          <a href={api.exportPayslipUrl(e.id)} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
+        </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <button type="button" className="btn gray sm" onClick={onClose}>Đóng</button>
           <button type="button" className="btn sm" onClick={save}>Lưu thay đổi</button>
@@ -513,8 +524,10 @@ function Payrolls() {
   return (
     <>
       <div className="toolbar">
-        <div><h1>Kỳ tính lương & Thực nhận</h1><div className="muted">Nhấp vào một kỳ lương để xem chi tiết từng nhân viên, chốt bảng lương hoặc xuất CSV.</div></div>
+        <div><h1>Kỳ tính lương & Thực nhận</h1><div className="muted">Nhấp vào một kỳ lương để xem chi tiết từng nhân viên, chốt bảng lương hoặc xuất báo cáo.</div></div>
         <div className="sp" />
+        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
+        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
         <input type="month" value={period} onChange={e => setPeriod(e.target.value)} style={{ maxWidth: 165 }} />
         <button type="button" className="btn sm" onClick={run}>Tính lương kỳ này</button>
       </div>
@@ -558,7 +571,11 @@ function PayrollDrawer({ id, onClose, onClosed }) {
       title={p ? `Bảng lương kỳ ${p.period}` : 'Đang tải…'}
       subtitle={p ? `${p.lines.length} nhân sự · Tổng chi ${fmtMoney(p.total)}` : ''}
       footer={p && <>
-        <a href={api.exportPayrollUrl(p.id)} className="btn ghost sm">Xuất CSV (UTF-8)</a>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
+          <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
+          <a href={api.exportPayrollUrl(p.id)} className="btn ghost sm">Xuất CSV</a>
+        </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <button type="button" className="btn gray sm" onClick={onClose}>Đóng</button>
           {!p.closed && <button type="button" className="btn success sm" onClick={closeRun}>Chốt bảng lương</button>}

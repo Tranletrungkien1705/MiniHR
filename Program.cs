@@ -20,6 +20,7 @@ builder.Services.AddDbContext<AppDbContext>(o =>
 });
 builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<IHrService, HrService>();
+builder.Services.AddScoped<IHrExportService, HrExportService>();
 builder.Services.AddFleetObs();
 builder.Services.AddControllersWithViews();
 
