@@ -132,4 +132,28 @@ public class HrServiceTests
             Assert.True(run!.Closed);
         }
     }
+
+    [Fact]
+    public async Task Seeder_Backfill_IsIdempotent_And_PopulatesRichData()
+    {
+        var (db, _, conn) = NewSvc(); using (conn)
+        {
+            await Seeder.SeedAsync(db);
+            var d1 = await db.Departments.CountAsync();
+            var e1 = await db.Employees.CountAsync();
+            var l1 = await db.Leaves.CountAsync();
+            var p1 = await db.PayrollRuns.CountAsync();
+
+            Assert.True(d1 >= 11);
+            Assert.True(e1 >= 28);
+            Assert.True(l1 >= 13);
+            Assert.True(p1 >= 5);
+
+            await Seeder.SeedAsync(db);
+            Assert.Equal(d1, await db.Departments.CountAsync());
+            Assert.Equal(e1, await db.Employees.CountAsync());
+            Assert.Equal(l1, await db.Leaves.CountAsync());
+            Assert.Equal(p1, await db.PayrollRuns.CountAsync());
+        }
+    }
 }
