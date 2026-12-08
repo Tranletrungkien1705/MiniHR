@@ -7,6 +7,8 @@ import { Attendance, LeaveDrawer, Leaves, Overtimes } from './pages/TimeAndLeave
 import { Commissions, Payrolls } from './pages/PayrollAndCommissions'
 import { ReportsBI } from './pages/ReportsBI'
 import { ChecklistsPage, PerformanceOKR, RecruitmentATS } from './pages/RecruitmentAndPerformance'
+import { VinaCopilotDrawer } from './vinacore-ui/components/VinaCopilotDrawer.jsx'
+import { VinaConsentCheckbox, submitVinaConsent } from './vinacore-ui/components/VinaConsentCheckbox.jsx'
 
 const MODULES = [
   {
@@ -56,7 +58,7 @@ function matchItem(it, pathname) {
   return it.end ? pathname === it.to : pathname === it.to || pathname.startsWith(it.to + '/')
 }
 
-function ShellLayout() {
+function ShellLayout({ externalRefresh = 0 }) {
   const [navFilter, setNavFilter] = useState('')
   const [collapsed, setCollapsed] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
@@ -64,7 +66,14 @@ function ShellLayout() {
   const [orgs, setOrgs] = useState([])
   const [currentOrgId, setCurrentOrgId] = useState('')
   const [shellErr, setShellErr] = useState(null)
+  const [shellOk, setShellOk] = useState(null)
   const [orgVersion, setOrgVersion] = useState(0)
+  const [consentOpen, setConsentOpen] = useState(false)
+  const [cEmail, setCEmail] = useState('huong.hl@vinacore.vn')
+  const [cName, setCName] = useState('Hoàng Lan Hương')
+  const [cTier1, setCTier1] = useState(false)
+  const [cTier2, setCTier2] = useState(true)
+  const [cBusy, setCBusy] = useState(false)
   const loc = useLocation()
   const navigate = useNavigate()
 
@@ -128,6 +137,9 @@ function ShellLayout() {
           <button type="button" className="hr-top-btn" onClick={() => setCmdOpen(true)}>
             <Icon name="search" size={14} /><span>Tìm nhanh</span><span className="hr-kbd">Ctrl+K</span>
           </button>
+          <button type="button" className="hr-top-btn" onClick={() => setConsentOpen(true)} title="Chính sách Bảo vệ Dữ liệu NĐ 13/2023">
+            <span>NĐ 13/2023</span>
+          </button>
           <a href="https://minisso.onrender.com/portal" target="_blank" rel="noreferrer" className="hr-top-btn">
             <span>Portal</span><Icon name="external" size={13} />
           </a>
@@ -177,7 +189,8 @@ function ShellLayout() {
               <a href="/swagger" target="_blank" rel="noreferrer" className="btn xs ghost">Swagger</a>
             </div>
           </div>
-          <main className="content-body" key={orgVersion}>
+          <main className="content-body" key={`${orgVersion}-${externalRefresh}`}>
+            <Flash msg={shellOk} onClose={() => setShellOk(null)} />
             <Flash msg={shellErr} onClose={() => setShellErr(null)} />
             <Outlet context={{ onOrgSwitched: () => { loadOrgs(); setOrgVersion(v => v + 1) } }} />
           </main>
@@ -185,6 +198,65 @@ function ShellLayout() {
       </div>
 
       <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} items={flatItems} onNavigate={p => navigate(p)} />
+
+      {consentOpen && (
+        <div className="vc-modal-backdrop" role="dialog" aria-modal="true" aria-label="Quyền riêng tư NĐ 13/2023" onClick={() => setConsentOpen(false)}>
+          <div className="vc-modal" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 style={{ margin: 0, fontSize: 16 }}>Quyền riêng tư &amp; Đồng thuận NĐ 13/2023/NĐ-CP</h3>
+              <button type="button" className="vc-btn" onClick={() => setConsentOpen(false)}>Đóng</button>
+            </div>
+            <div className="form-grid" style={{ marginBottom: 12 }}>
+              <Field label="Họ và tên *"><input value={cName} onChange={(e) => setCName(e.target.value)} /></Field>
+              <Field label="Email công việc *"><input type="email" value={cEmail} onChange={(e) => setCEmail(e.target.value)} /></Field>
+            </div>
+            <VinaConsentCheckbox
+              consentProfileAndLogin={cTier1}
+              consentPreferencesAndAiHistory={cTier2}
+              onChangeTier1={setCTier1}
+              onChangeTier2={setCTier2}
+              showError={!cTier1}
+              disabled={cBusy}
+            />
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
+              <a
+                className="vc-btn"
+                href={`/api/v1/consent/export?download=1&email=${encodeURIComponent(cEmail || 'huong.hl@vinacore.vn')}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Tải bản sao JSON
+              </a>
+              <button
+                type="button"
+                className="vc-btn vc-btn-primary"
+                disabled={cBusy || !cTier1}
+                onClick={async () => {
+                  setCBusy(true)
+                  try {
+                    await submitVinaConsent('', {
+                      email: cEmail,
+                      fullName: cName,
+                      role: 'C&B',
+                      systemCode: 'MiniHR',
+                      consentProfileAndLogin: cTier1,
+                      consentPreferencesAndAiHistory: cTier2
+                    })
+                    setShellOk({ ok: true, text: 'Đã ghi nhận đồng thuận NĐ 13/2023/NĐ-CP.' })
+                    setConsentOpen(false)
+                  } catch (ex) {
+                    setShellErr({ ok: false, text: ex.message || 'Lỗi lưu đồng thuận.' })
+                  } finally {
+                    setCBusy(false)
+                  }
+                }}
+              >
+                {cBusy ? 'Đang lưu...' : 'Xác nhận lưu đồng thuận'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -531,26 +603,72 @@ function OrgsRouteWrapper() {
 }
 
 export default function App() {
+  const [copilotRefresh, setCopilotRefresh] = useState(0)
+  const [copilotToast, setCopilotToast] = useState(null)
+
   return (
-    <Routes>
-      <Route path="/" element={<ShellLayout />}>
-        <Route index element={<Dashboard />} />
-        <Route path="reports" element={<ReportsBI />} />
-        <Route path="reports/bhxh-pit" element={<ReportsBI initialTab="bhxh" />} />
-        <Route path="recruitment" element={<RecruitmentATS />} />
-        <Route path="checklists" element={<ChecklistsPage />} />
-        <Route path="performance" element={<PerformanceOKR />} />
-        <Route path="employees" element={<Employees />} />
-        <Route path="departments" element={<Departments />} />
-        <Route path="org-chart" element={<OrgChartView />} />
-        <Route path="orgs" element={<OrgsRouteWrapper />} />
-        <Route path="masters/statutory-policies" element={<StatutoryPoliciesPage />} />
-        <Route path="attendance" element={<Attendance />} />
-        <Route path="leaves" element={<Leaves />} />
-        <Route path="overtimes" element={<Overtimes />} />
-        <Route path="payrolls" element={<Payrolls />} />
-        <Route path="commissions" element={<Commissions />} />
-      </Route>
-    </Routes>
+    <>
+      <Routes>
+        <Route path="/" element={<ShellLayout externalRefresh={copilotRefresh} />}>
+          <Route index element={<Dashboard />} />
+          <Route path="reports" element={<ReportsBI />} />
+          <Route path="reports/bhxh-pit" element={<ReportsBI initialTab="bhxh" />} />
+          <Route path="recruitment" element={<RecruitmentATS />} />
+          <Route path="checklists" element={<ChecklistsPage />} />
+          <Route path="performance" element={<PerformanceOKR />} />
+          <Route path="employees" element={<Employees />} />
+          <Route path="departments" element={<Departments />} />
+          <Route path="org-chart" element={<OrgChartView />} />
+          <Route path="orgs" element={<OrgsRouteWrapper />} />
+          <Route path="masters/statutory-policies" element={<StatutoryPoliciesPage />} />
+          <Route path="attendance" element={<Attendance />} />
+          <Route path="leaves" element={<Leaves />} />
+          <Route path="overtimes" element={<Overtimes />} />
+          <Route path="payrolls" element={<Payrolls />} />
+          <Route path="commissions" element={<Commissions />} />
+        </Route>
+      </Routes>
+
+      {copilotToast && (
+        <div
+          role="status"
+          style={{
+            position: 'fixed',
+            left: '50%',
+            bottom: 24,
+            transform: 'translateX(-50%)',
+            zIndex: 1300,
+            background: '#065f46',
+            color: '#fff',
+            padding: '10px 16px',
+            borderRadius: 10,
+            fontWeight: 600,
+            fontSize: 13,
+            boxShadow: '0 10px 28px rgba(15,23,42,0.22)'
+          }}
+        >
+          {copilotToast}
+        </div>
+      )}
+
+      <VinaCopilotDrawer
+        botName="HrCopilot"
+        roleLabel="C&B · Tuyển dụng · Nhân viên"
+        suggestedPrompts={[
+          'Kiểm tra phép năm của nhân viên NV0002',
+          'Tính thử lương NET/GROSS mức lương 25 triệu 1 người phụ thuộc',
+          'Tạo đơn xin nghỉ phép năm cho NV0002 ngày mai lý do việc gia đình',
+          'Danh sách ứng viên và lịch phỏng vấn đang mở'
+        ]}
+        welcomeMessage="Xin chào! Tôi là HrCopilot của MiniHR. Tôi hỗ trợ tra cứu quỹ phép năm, giả lập bảng lương NET/GROSS & BHXH/TNCN 2026, lập đơn xin nghỉ phép (xác nhận trước khi lưu DB) và tra cứu ứng viên ATS."
+        onActionConfirmed={(data) => {
+          if (data?.entityCode) {
+            setCopilotRefresh((v) => v + 1)
+            setCopilotToast(`HrCopilot đã xác nhận thao tác (${data.entityCode}).`)
+            setTimeout(() => setCopilotToast(null), 3500)
+          }
+        }}
+      />
+    </>
   )
 }

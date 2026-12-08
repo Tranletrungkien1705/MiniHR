@@ -335,6 +335,8 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
   .hr-brand-sub { display: none; }
   .hr-top-tabs { order: 3; flex: 1 0 100%; padding: 2px 0 4px; border-top: 1px solid rgba(255,255,255,0.16); max-width: 100%; }
   .hr-top-tab { padding: 6px 10px; font-size: 12.5px; }
+  .hr-top-right { flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+  .hr-top-btn { padding: 5px 8px; font-size: 12px; }
   .hr-top-btn span.hr-kbd { display: none; }
   .hr-subbar { padding: 8px 12px; gap: 8px; }
   .subbar-right { gap: 6px; }

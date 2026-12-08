@@ -1,6 +1,7 @@
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 WORKDIR /src
 COPY *.csproj ./
+COPY Platform/VinaCore.Core/VinaCore.Core.csproj Platform/VinaCore.Core/
 RUN dotnet restore
 COPY . .
 RUN dotnet publish -c Release -p:LangVersion=12.0 -o /app/publish -p:UseAppHost=false

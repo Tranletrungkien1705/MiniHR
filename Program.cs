@@ -5,6 +5,7 @@ using MiniHR.Data;
 using MiniHR.Models;
 using MiniHR.Services;
 using Serilog;
+using VinaCore.Core;
 
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 FleetObs.ConfigureLogger("minihr");
@@ -23,6 +24,8 @@ builder.Services.AddDbContext<AppDbContext>(o =>
 builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<IHrService, HrService>();
 builder.Services.AddScoped<IHrExportService, HrExportService>();
+builder.Services.AddMiniHrVinaPlatform(conn);
+builder.Services.AddAuthentication();
 builder.Services.AddFleetObs();
 builder.Services.AddControllers();
 
@@ -79,6 +82,7 @@ else
 
 app.UseFleetObs();
 FleetObs.ReportLicense(Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com", "minihr");
+app.UseAuthentication();
 
 app.Use(async (ctx, next) =>
 {
@@ -173,6 +177,7 @@ app.MapPost("/api/import/employees", async (List<ImportEmpDto> rows, AppDbContex
 });
 
 app.MapControllers();
+app.UseVinaCorePlatform();
 app.MapFallbackToFile("index.html");
 app.Run();
 
