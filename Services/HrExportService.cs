@@ -2,9 +2,6 @@ using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 using MiniHR.Data;
 using MiniHR.Models;
-using QuestPDF.Fluent;
-using QuestPDF.Helpers;
-using QuestPDF.Infrastructure;
 
 namespace MiniHR.Services;
 
@@ -12,21 +9,23 @@ public interface IHrExportService
 {
     Task<byte[]> ExportExcelAsync();
     Task<byte[]> ExportSummaryPdfAsync();
-    Task<byte[]?> ExportEmployeePayslipPdfAsync(int employeeId);
+    Task<byte[]?> ExportEmployeePayslipPdfAsync(int employeeId, string? period = null);
     Task<byte[]> ExportPayrollCostExcelAsync(string? period = null);
     Task<byte[]> ExportPayrollCostPdfAsync(string? period = null);
+    Task<byte[]?> ExportOfferLetterPdfAsync(int candidateId);
+    Task<byte[]> ExportComplianceSummaryExcelAsync(string? period = null);
+    Task<byte[]> ExportComplianceSummaryPdfAsync(string? period = null);
 }
 
 public sealed class HrExportService(AppDbContext db, ITenantContext tenant, IHrService hrSvc) : IHrExportService
 {
     public HrExportService(AppDbContext db, ITenantContext tenant) : this(db, tenant, new HrService(db, tenant)) { }
 
-    private static readonly string PdfFont = OperatingSystem.IsLinux() ? "DejaVu Sans" : "Arial";
     private const string TealHex = "#00703C";
 
     static HrExportService()
     {
-        QuestPDF.Settings.License = LicenseType.Community;
+        MiniHrPdfWriter.EnsureFontResolver();
     }
 
     public async Task<byte[]> ExportExcelAsync()
@@ -40,6 +39,9 @@ public sealed class HrExportService(AppDbContext db, ITenantContext tenant, IHrS
         var overtimes = await db.OvertimeRequests.AsNoTracking().Include(o => o.Employee).OrderByDescending(o => o.WorkDate).Take(500).ToListAsync();
         var commissions = (await db.CommissionRecords.AsNoTracking().Include(c => c.Employee).OrderByDescending(c => c.Period).Take(500).ToListAsync())
             .OrderByDescending(c => c.Period).ThenByDescending(c => c.FinalAmount).ToList();
+        var candidates = await db.Candidates.AsNoTracking().Include(c => c.Requisition).OrderByDescending(c => c.CreatedAt).ToListAsync();
+        var checklists = await db.EmployeeChecklists.AsNoTracking().Include(c => c.Employee).Include(c => c.Items).OrderByDescending(c => c.CreatedAt).ToListAsync();
+        var reviews = await db.PerformanceReviews.AsNoTracking().Include(r => r.Cycle).Include(r => r.Employee).OrderByDescending(r => r.UpdatedAt).ToListAsync();
 
         var empMap = emps.ToDictionary(e => e.Id);
         using var wb = new XLWorkbook();
@@ -157,8 +159,8 @@ public sealed class HrExportService(AppDbContext db, ITenantContext tenant, IHrS
 
         // 5. Chấm công
         var wsAtt = wb.Worksheets.Add("Chấm công");
-        WriteHeader(wsAtt, ["Ngày công", "Mã NV", "Nhân viên", "Giờ vào", "Giờ ra", "Giờ công", "Trạng thái", "Ghi chú"],
-            [14, 12, 24, 12, 12, 12, 14, 24]);
+        WriteHeader(wsAtt, ["Ngày công", "Mã NV", "Nhân viên", "Giờ vào", "Giờ ra", "Giờ công", "Muộn (phút)", "Trạng thái", "Ghi chú"],
+            [14, 12, 24, 12, 12, 12, 12, 14, 24]);
         for (int i = 0; i < attendances.Count; i++)
         {
             var a = attendances[i];
@@ -170,14 +172,15 @@ public sealed class HrExportService(AppDbContext db, ITenantContext tenant, IHrS
             wsAtt.Cell(r, 4).Value = a.CheckIn?.ToString("HH:mm") ?? "—";
             wsAtt.Cell(r, 5).Value = a.CheckOut?.ToString("HH:mm") ?? "—";
             wsAtt.Cell(r, 6).Value = a.WorkHours;
-            wsAtt.Cell(r, 7).Value = a.Status switch
+            wsAtt.Cell(r, 7).Value = a.LateMinutes;
+            wsAtt.Cell(r, 8).Value = a.Status switch
             {
                 AttendanceStatus.Present => "Đúng giờ",
                 AttendanceStatus.Late => "Đi muộn",
                 AttendanceStatus.Absent => "Vắng mặt",
                 _ => "Nghỉ phép"
             };
-            wsAtt.Cell(r, 8).Value = a.Note ?? "";
+            wsAtt.Cell(r, 9).Value = a.Note ?? "";
         }
 
         // 6. Làm thêm giờ (OT)
@@ -221,6 +224,62 @@ public sealed class HrExportService(AppDbContext db, ITenantContext tenant, IHrS
             wsComm.Cell(r, 10).Value = Ui.CommSt(c.Status).t;
         }
 
+        // 8. Tuyển dụng ATS
+        var wsAts = wb.Worksheets.Add("Tuyển dụng ATS");
+        WriteHeader(wsAts, ["Mã UV", "Họ và tên", "Vị trí ứng tuyển", "Nguồn", "Lương kỳ vọng", "Lương Offer", "Giai đoạn", "Email / SĐT"],
+            [12, 22, 26, 14, 16, 16, 18, 24]);
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            var c = candidates[i];
+            var r = i + 2;
+            wsAts.Cell(r, 1).Value = c.Code;
+            wsAts.Cell(r, 2).Value = c.FullName;
+            wsAts.Cell(r, 3).Value = c.Requisition?.Title ?? "—";
+            wsAts.Cell(r, 4).Value = c.Source;
+            wsAts.Cell(r, 5).Value = c.ExpectedSalary;
+            wsAts.Cell(r, 6).Value = c.OfferedSalary;
+            wsAts.Cell(r, 5).Style.NumberFormat.Format = "#,##0";
+            wsAts.Cell(r, 6).Style.NumberFormat.Format = "#,##0";
+            wsAts.Cell(r, 7).Value = Ui.CandStage(c.Stage).t;
+            wsAts.Cell(r, 8).Value = $"{c.Email ?? ""} {c.Phone ?? ""}".Trim();
+        }
+
+        // 9. Onboarding & Checklists
+        var wsCl = wb.Worksheets.Add("Onboarding Checklists");
+        WriteHeader(wsCl, ["Nhân viên", "Luồng", "Tiêu đề", "Tiến độ", "Hạn hoàn tất", "Trạng thái"],
+            [24, 14, 34, 14, 14, 16]);
+        for (int i = 0; i < checklists.Count; i++)
+        {
+            var cl = checklists[i];
+            var r = i + 2;
+            int done = cl.Items.Count(x => x.IsCompleted);
+            wsCl.Cell(r, 1).Value = cl.Employee?.FullName ?? $"NV#{cl.EmployeeId}";
+            wsCl.Cell(r, 2).Value = cl.FlowType == ChecklistFlowType.Onboarding ? "Onboarding" : "Offboarding";
+            wsCl.Cell(r, 3).Value = cl.Title;
+            wsCl.Cell(r, 4).Value = $"{done}/{cl.Items.Count}";
+            wsCl.Cell(r, 5).Value = cl.TargetDate.ToString("dd/MM/yyyy");
+            wsCl.Cell(r, 6).Value = Ui.CheckSt(cl.Status).t;
+        }
+
+        // 10. Đánh giá OKR/KPI
+        var wsPerf = wb.Worksheets.Add("Đánh giá OKR KPI");
+        WriteHeader(wsPerf, ["Chu kỳ", "Mã NV", "Nhân viên", "Mục tiêu OKR/KPI", "Tự chấm", "Quản lý chấm", "Tổng điểm", "Xếp hạng", "Trạng thái"],
+            [16, 12, 22, 34, 11, 13, 12, 10, 18]);
+        for (int i = 0; i < reviews.Count; i++)
+        {
+            var rv = reviews[i];
+            var r = i + 2;
+            wsPerf.Cell(r, 1).Value = rv.Cycle?.Name ?? "—";
+            wsPerf.Cell(r, 2).Value = rv.Employee?.Code ?? "";
+            wsPerf.Cell(r, 3).Value = rv.Employee?.FullName ?? "";
+            wsPerf.Cell(r, 4).Value = rv.ObjectiveTitle;
+            wsPerf.Cell(r, 5).Value = rv.SelfScore;
+            wsPerf.Cell(r, 6).Value = rv.ManagerScore;
+            wsPerf.Cell(r, 7).Value = rv.FinalScore;
+            wsPerf.Cell(r, 8).Value = rv.RatingGrade;
+            wsPerf.Cell(r, 9).Value = Ui.PerfRevSt(rv.Status).t;
+        }
+
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
         return ms.ToArray();
@@ -241,174 +300,67 @@ public sealed class HrExportService(AppDbContext db, ITenantContext tenant, IHrS
         var empMap = emps.ToDictionary(e => e.Id);
         var nowVn = VnTime.Now;
 
-        var doc = Document.Create(container =>
+        using var pdf = new MiniHrPdfWriter(
+            orgName.ToUpperInvariant(),
+            "BÁO CÁO NHÂN SỰ & BẢNG LƯƠNG TỔNG HỢP",
+            $"Tổng hợp quân số, phòng ban và bảng lương chuẩn VN 2024–2026",
+            [
+                $"Kỳ lương: {lastRun?.Period ?? VnTime.CurrentPeriod}",
+                $"Ngày xuất: {nowVn:dd/MM/yyyy HH:mm}"
+            ],
+            $"MiniHR Enterprise VN · {orgName}");
+
+        pdf.AddKpiRow([
+            ("Tổng nhân sự", $"{emps.Count} NV", $"Đang làm: {activeCount}"),
+            ("Đang nghỉ phép", $"{onLeaveCount} NV", $"Đơn chờ duyệt: {pendingLeaves}"),
+            ("Số phòng ban", $"{depts.Count} PB", "Cơ cấu tổ chức"),
+            ("Quỹ lương gần nhất", $"{lastPayrollTotal:N0} đ", lastRun?.Closed == true ? "Đã chốt sổ" : "Đang mở")
+        ]);
+
+        pdf.AddSectionHeading("1. Cơ cấu Quân số & Quỹ lương theo Phòng ban");
+        var deptRows = depts.Select((d, i) =>
         {
-            container.Page(page =>
+            var deptEmps = emps.Where(e => e.DepartmentId == d.Id && e.Status == EmpStatus.Active).ToList();
+            return (IReadOnlyList<string>)[
+                (i + 1).ToString(), d.Code, d.Name,
+                $"{deptEmps.Count}/{(d.BudgetHeadcount > 0 ? d.BudgetHeadcount : deptEmps.Count)}",
+                $"{deptEmps.Sum(x => x.BaseSalary):N0} đ"
+            ];
+        }).ToList();
+        pdf.AddTable(["STT", "Mã PB", "Tên phòng ban", "Quân số", "Quỹ lương CB"],
+            [0.5f, 0.9f, 2.5f, 0.9f, 1.4f], deptRows, "Chưa có phòng ban.", [false, false, false, true, true]);
+
+        pdf.AddSectionHeading($"2. Danh sách Nhân sự ({emps.Count} nhân viên)");
+        var empRows = emps.Select(e => (IReadOnlyList<string>)[
+            e.Code, e.FullName, e.Position ?? "—", e.Department?.Name ?? "—",
+            $"{e.BaseSalary:N0} đ", Ui.Emp(e.Status).t
+        ]).ToList();
+        pdf.AddTable(["Mã NV", "Họ và tên", "Chức vụ", "Phòng ban", "Lương CB", "Trạng thái"],
+            [0.8f, 1.8f, 1.6f, 1.5f, 1.2f, 1.0f], empRows, "Chưa có nhân viên.", [false, false, false, false, true, false]);
+
+        if (lastRun != null && lastRun.Lines.Count > 0)
+        {
+            pdf.AddSectionHeading($"3. Chi tiết Bảng lương Kỳ {lastRun.Period} ({(lastRun.Closed ? "Đã chốt" : "Đang mở")})");
+            var payRows = lastRun.Lines.OrderBy(l => l.EmployeeName).Select(l =>
             {
-                page.Size(PageSizes.A4);
-                page.Margin(24);
-                page.DefaultTextStyle(x => x.FontFamily(PdfFont).FontSize(9).FontColor(Colors.Grey.Darken4));
+                empMap.TryGetValue(l.EmployeeId, out var emp);
+                decimal empIns = l.BhxhEmp + l.BhytEmp + l.BhtnEmp;
+                if (empIns == 0 && l.Deduction > 0) empIns = l.Deduction - l.PitTax;
+                return (IReadOnlyList<string>)[
+                    emp?.Code ?? $"NV{l.EmployeeId:D4}", l.EmployeeName,
+                    $"{l.BaseSalary:N0}", $"{l.Allowance:N0}",
+                    $"{empIns:N0}", $"{l.PitTax:N0}", $"{l.Net:N0} đ"
+                ];
+            }).ToList();
+            pdf.AddTable(["Mã NV", "Nhân viên", "Lương CB", "OT+HH+PC", "BH 10.5%", "Thuế TNCN", "Thực nhận"],
+                [0.8f, 1.8f, 1.1f, 1.0f, 1.0f, 1.0f, 1.2f], payRows, "Chưa có dòng lương.",
+                [false, false, true, true, true, true, true]);
+        }
 
-                page.Header().Column(col =>
-                {
-                    col.Item().Row(row =>
-                    {
-                        row.RelativeItem().Column(c =>
-                        {
-                            c.Item().Text(orgName.ToUpperInvariant()).Bold().FontSize(10).FontColor(TealHex);
-                            c.Item().Text("BÁO CÁO NHÂN SỰ & BẢNG LƯƠNG TỔNG HỢP").Bold().FontSize(15).FontColor("#0F172A");
-                        });
-                        row.ConstantItem(150).AlignRight().Column(c =>
-                        {
-                            c.Item().Text($"Ngày xuất: {nowVn:dd/MM/yyyy HH:mm}").FontSize(8).FontColor(Colors.Grey.Darken1);
-                            c.Item().Text($"Kỳ lương: {lastRun?.Period ?? VnTime.CurrentPeriod}").FontSize(8).FontColor(Colors.Grey.Darken1);
-                        });
-                    });
-                    col.Item().PaddingTop(6).LineHorizontal(1.5f).LineColor(TealHex);
-                });
-
-                page.Content().PaddingVertical(10).Column(col =>
-                {
-                    col.Spacing(12);
-
-                    col.Item().Row(row =>
-                    {
-                        row.Spacing(8);
-                        SummaryBox(row.RelativeItem(), "Tổng nhân sự", $"{emps.Count} NV", $"Đang làm: {activeCount}");
-                        SummaryBox(row.RelativeItem(), "Đang nghỉ phép", $"{onLeaveCount} NV", $"Đơn chờ duyệt: {pendingLeaves}");
-                        SummaryBox(row.RelativeItem(), "Số phòng ban", $"{depts.Count} PB", "Cơ cấu tổ chức");
-                        SummaryBox(row.RelativeItem(), "Quỹ lương kỳ gần nhất", $"{lastPayrollTotal:N0} đ", lastRun?.Closed == true ? "Đã chốt sổ" : "Đang mở");
-                    });
-
-                    col.Item().Text("1. Cơ cấu Quân số & Quỹ lương theo Phòng ban").Bold().FontSize(11).FontColor(TealHex);
-                    col.Item().Table(table =>
-                    {
-                        table.ColumnsDefinition(c =>
-                        {
-                            c.ConstantColumn(32);
-                            c.ConstantColumn(62);
-                            c.RelativeColumn(2.2f);
-                            c.ConstantColumn(64);
-                            c.ConstantColumn(110);
-                        });
-                        table.Header(h =>
-                        {
-                            PdfHeaderCell(h, "STT");
-                            PdfHeaderCell(h, "Mã PB");
-                            PdfHeaderCell(h, "Tên phòng ban");
-                            PdfHeaderCell(h, "Quân số", true);
-                            PdfHeaderCell(h, "Quỹ lương CB", true);
-                        });
-                        for (int i = 0; i < depts.Count; i++)
-                        {
-                            var d = depts[i];
-                            var deptEmps = emps.Where(e => e.DepartmentId == d.Id && e.Status == EmpStatus.Active).ToList();
-                            var bg = i % 2 == 1 ? "#F8FAFC" : "#FFFFFF";
-                            PdfBodyCell(table, (i + 1).ToString(), bg);
-                            PdfBodyCell(table, d.Code, bg);
-                            PdfBodyCell(table, d.Name, bg);
-                            PdfBodyCell(table, $"{deptEmps.Count}/{(d.BudgetHeadcount > 0 ? d.BudgetHeadcount : deptEmps.Count)}", bg, true);
-                            PdfBodyCell(table, $"{deptEmps.Sum(x => x.BaseSalary):N0} đ", bg, true);
-                        }
-                    });
-
-                    col.Item().Text($"2. Danh sách Nhân sự ({emps.Count} nhân viên)").Bold().FontSize(11).FontColor(TealHex);
-                    col.Item().Table(table =>
-                    {
-                        table.ColumnsDefinition(c =>
-                        {
-                            c.ConstantColumn(58);
-                            c.RelativeColumn(1.8f);
-                            c.RelativeColumn(1.6f);
-                            c.RelativeColumn(1.6f);
-                            c.ConstantColumn(86);
-                            c.ConstantColumn(68);
-                        });
-                        table.Header(h =>
-                        {
-                            PdfHeaderCell(h, "Mã NV");
-                            PdfHeaderCell(h, "Họ và tên");
-                            PdfHeaderCell(h, "Chức vụ");
-                            PdfHeaderCell(h, "Phòng ban");
-                            PdfHeaderCell(h, "Lương CB", true);
-                            PdfHeaderCell(h, "Trạng thái");
-                        });
-                        for (int i = 0; i < emps.Count; i++)
-                        {
-                            var e = emps[i];
-                            var bg = i % 2 == 1 ? "#F8FAFC" : "#FFFFFF";
-                            PdfBodyCell(table, e.Code, bg);
-                            PdfBodyCell(table, e.FullName, bg);
-                            PdfBodyCell(table, e.Position ?? "—", bg);
-                            PdfBodyCell(table, e.Department?.Name ?? "—", bg);
-                            PdfBodyCell(table, $"{e.BaseSalary:N0} đ", bg, true);
-                            PdfBodyCell(table, Ui.Emp(e.Status).t, bg);
-                        }
-                    });
-
-                    if (lastRun != null && lastRun.Lines.Count > 0)
-                    {
-                        col.Item().Text($"3. Chi tiết Bảng lương Kỳ {lastRun.Period} ({(lastRun.Closed ? "Đã chốt" : "Đang mở")})").Bold().FontSize(11).FontColor(TealHex);
-                        col.Item().Table(table =>
-                        {
-                            table.ColumnsDefinition(c =>
-                            {
-                                c.ConstantColumn(54);
-                                c.RelativeColumn(1.8f);
-                                c.ConstantColumn(74);
-                                c.ConstantColumn(68);
-                                c.ConstantColumn(68);
-                                c.ConstantColumn(68);
-                                c.ConstantColumn(82);
-                            });
-                            table.Header(h =>
-                            {
-                                PdfHeaderCell(h, "Mã NV");
-                                PdfHeaderCell(h, "Nhân viên");
-                                PdfHeaderCell(h, "Lương CB", true);
-                                PdfHeaderCell(h, "OT + HH + PC", true);
-                                PdfHeaderCell(h, "BH 10.5%", true);
-                                PdfHeaderCell(h, "Thuế TNCN", true);
-                                PdfHeaderCell(h, "Thực nhận", true);
-                            });
-                            var ordered = lastRun.Lines.OrderBy(l => l.EmployeeName).ToList();
-                            for (int i = 0; i < ordered.Count; i++)
-                            {
-                                var l = ordered[i];
-                                empMap.TryGetValue(l.EmployeeId, out var emp);
-                                var bg = i % 2 == 1 ? "#F8FAFC" : "#FFFFFF";
-                                decimal empIns = l.BhxhEmp + l.BhytEmp + l.BhtnEmp;
-                                if (empIns == 0 && l.Deduction > 0) empIns = l.Deduction - l.PitTax;
-                                PdfBodyCell(table, emp?.Code ?? $"NV{l.EmployeeId:D4}", bg);
-                                PdfBodyCell(table, l.EmployeeName, bg);
-                                PdfBodyCell(table, $"{l.BaseSalary:N0}", bg, true);
-                                PdfBodyCell(table, $"{l.Allowance:N0}", bg, true);
-                                PdfBodyCell(table, $"{empIns:N0}", bg, true);
-                                PdfBodyCell(table, $"{l.PitTax:N0}", bg, true);
-                                PdfBodyCell(table, $"{l.Net:N0} đ", bg, true, true);
-                            }
-                        });
-                    }
-                });
-
-                page.Footer().Row(row =>
-                {
-                    row.RelativeItem().Text($"MiniHR · {orgName}").FontSize(8).FontColor(Colors.Grey.Darken1);
-                    row.RelativeItem().AlignRight().Text(x =>
-                    {
-                        x.Span("Trang ").FontSize(8);
-                        x.CurrentPageNumber().FontSize(8);
-                        x.Span(" / ").FontSize(8);
-                        x.TotalPages().FontSize(8);
-                    });
-                });
-            });
-        });
-
-        return doc.GeneratePdf();
+        return pdf.Finish();
     }
 
-    public async Task<byte[]?> ExportEmployeePayslipPdfAsync(int employeeId)
+    public async Task<byte[]?> ExportEmployeePayslipPdfAsync(int employeeId, string? period = null)
     {
         var emp = await db.Employees.AsNoTracking()
             .Include(e => e.Department)
@@ -417,15 +369,14 @@ public sealed class HrExportService(AppDbContext db, ITenantContext tenant, IHrS
         if (emp == null) return null;
 
         var org = await db.Orgs.AsNoTracking().FirstOrDefaultAsync(o => o.Id == tenant.OrgId);
-        var latestLine = await db.PayrollLines.AsNoTracking()
-            .Include(l => l.Run)
-            .Where(l => l.EmployeeId == employeeId)
-            .OrderByDescending(l => l.Run.Period)
-            .FirstOrDefaultAsync();
+        var lineQuery = db.PayrollLines.AsNoTracking().Include(l => l.Run).Where(l => l.EmployeeId == employeeId);
+        PayrollLine? selectedLine = !string.IsNullOrWhiteSpace(period)
+            ? await lineQuery.FirstOrDefaultAsync(l => l.Run.Period == period)
+            : await lineQuery.OrderByDescending(l => l.Run.Period).FirstOrDefaultAsync();
 
-        var period = latestLine?.Run?.Period ?? VnTime.CurrentPeriod;
-        var isClosed = latestLine?.Run?.Closed ?? false;
-        var isEstimated = latestLine == null;
+        var targetPeriod = !string.IsNullOrWhiteSpace(period) ? period : (selectedLine?.Run?.Period ?? VnTime.CurrentPeriod);
+        var isClosed = selectedLine?.Run?.Closed ?? false;
+        var isEstimated = selectedLine == null;
 
         PayrollCalcResult est = PayrollCalculator.Calculate(new PayrollCalcInput(
             BaseSalary: emp.BaseSalary,
@@ -437,30 +388,30 @@ public sealed class HrExportService(AppDbContext db, ITenantContext tenant, IHrS
             TaxableAllowances: emp.TransportAllowance + emp.PhoneAllowance + emp.ResponsibilityAllowance
         ));
 
-        decimal baseProRata = latestLine?.BaseSalary ?? est.BaseSalaryProRata;
-        decimal otPay = latestLine?.OvertimePay ?? 0m;
-        decimal exemptOt = latestLine?.ExemptOtAmount ?? 0m;
-        decimal commission = latestLine?.CommissionAmount ?? 0m;
-        decimal mealAllow = latestLine != null ? latestLine.MealAllowance : est.MealAllowance;
-        decimal otherAllow = latestLine != null ? (latestLine.TaxableAllowances > 0 ? latestLine.TaxableAllowances : Math.Max(0, latestLine.Allowance - otPay - commission - mealAllow)) : est.TaxableAllowances;
-        decimal grossPay = latestLine != null && latestLine.GrossPay > 0 ? latestLine.GrossPay : (baseProRata + (latestLine?.Allowance ?? est.AllowanceTotal));
+        decimal baseProRata = selectedLine?.BaseSalary ?? est.BaseSalaryProRata;
+        decimal otPay = selectedLine?.OvertimePay ?? 0m;
+        decimal exemptOt = selectedLine?.ExemptOtAmount ?? 0m;
+        decimal commission = selectedLine?.CommissionAmount ?? 0m;
+        decimal mealAllow = selectedLine != null ? selectedLine.MealAllowance : est.MealAllowance;
+        decimal otherAllow = selectedLine != null ? (selectedLine.TaxableAllowances > 0 ? selectedLine.TaxableAllowances : Math.Max(0, selectedLine.Allowance - otPay - commission - mealAllow)) : est.TaxableAllowances;
+        decimal grossPay = selectedLine != null && selectedLine.GrossPay > 0 ? selectedLine.GrossPay : (baseProRata + (selectedLine?.Allowance ?? est.AllowanceTotal));
 
-        decimal bhxhEmp = latestLine?.BhxhEmp ?? est.BhxhEmp;
-        decimal bhytEmp = latestLine?.BhytEmp ?? est.BhytEmp;
-        decimal bhtnEmp = latestLine?.BhtnEmp ?? est.BhtnEmp;
-        decimal pitTax = latestLine?.PitTax ?? est.PitTax;
-        decimal totalDed = latestLine?.Deduction ?? est.Deduction;
-        decimal netPay = latestLine?.Net ?? est.Net;
-        decimal paidDays = latestLine?.PaidDays ?? 26m;
-        decimal stdDays = latestLine?.StandardDays ?? 26m;
-        decimal assessable = latestLine?.AssessableIncome ?? est.AssessableIncome;
-        decimal personalDed = latestLine?.PersonalDeduction ?? est.PersonalDeduction;
-        decimal depDed = latestLine?.DependentDeduction ?? est.DependentDeduction;
-        decimal erIns = latestLine != null ? (latestLine.BhxhEr + latestLine.BhytEr + latestLine.BhtnEr + latestLine.TradeUnionEr) : est.TotalEmployerIns;
+        decimal bhxhEmp = selectedLine?.BhxhEmp ?? est.BhxhEmp;
+        decimal bhytEmp = selectedLine?.BhytEmp ?? est.BhytEmp;
+        decimal bhtnEmp = selectedLine?.BhtnEmp ?? est.BhtnEmp;
+        decimal pitTax = selectedLine?.PitTax ?? est.PitTax;
+        decimal totalDed = selectedLine?.Deduction ?? est.Deduction;
+        decimal netPay = selectedLine?.Net ?? est.Net;
+        decimal paidDays = selectedLine?.PaidDays ?? 26m;
+        decimal stdDays = selectedLine?.StandardDays ?? 26m;
+        decimal assessable = selectedLine?.AssessableIncome ?? est.AssessableIncome;
+        decimal personalDed = selectedLine?.PersonalDeduction ?? est.PersonalDeduction;
+        decimal depDed = selectedLine?.DependentDeduction ?? est.DependentDeduction;
+        decimal erIns = selectedLine != null ? (selectedLine.BhxhEr + selectedLine.BhytEr + selectedLine.BhtnEr + selectedLine.TradeUnionEr) : est.TotalEmployerIns;
 
         var attCount = 0;
         var lateCount = 0;
-        if (DateTime.TryParseExact(period + "-01", "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var mStart))
+        if (DateTime.TryParseExact(targetPeriod + "-01", "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var mStart))
         {
             var mEnd = mStart.AddMonths(1);
             var atts = await db.Attendances.AsNoTracking()
@@ -473,170 +424,52 @@ public sealed class HrExportService(AppDbContext db, ITenantContext tenant, IHrS
         var orgName = org?.Name ?? "MiniHR";
         var nowVn = VnTime.Now;
 
-        var doc = Document.Create(container =>
+        using var pdf = new MiniHrPdfWriter(
+            orgName.ToUpperInvariant(),
+            "PHIẾU LƯƠNG NHÂN VIÊN (CHUẨN VN 2024–2026)",
+            $"Hồ sơ lương bảo mật · Kỳ chi trả {targetPeriod}",
+            [
+                $"Kỳ lương: {targetPeriod}",
+                isEstimated ? "Trạng thái: Tạm tính" : (isClosed ? "Trạng thái: Đã chốt sổ" : "Trạng thái: Đang mở"),
+                $"Ngày in: {nowVn:dd/MM/yyyy HH:mm}"
+            ],
+            $"Phiếu lương bảo mật · {orgName} · {emp.Code}");
+
+        pdf.AddSectionHeading("I. Thông tin Nhân viên & Chính sách Bảo hiểm / Thuế");
+        pdf.AddSummaryBox(
+            $"Mã nhân viên: {emp.Code}   |   Họ và tên: {emp.FullName}   |   Chức vụ: {emp.Position ?? "Nhân viên"}",
+            $"Phòng ban: {emp.Department?.Name ?? "—"}   |   MST: {emp.TaxCode ?? "—"}   |   Số sổ BHXH: {emp.SocialInsNo ?? "—"}",
+            $"Công tính lương: {paidDays:0.#} / {stdDays:0.#} ngày   |   Vùng lương BHTN: Vùng {emp.WageRegion}   |   Người phụ thuộc: {emp.DependentsCount}",
+            $"Tài khoản nhận lương: {emp.BankName ?? "—"} — STK: {emp.BankAccountNo ?? "—"}   |   Phép năm còn: {emp.LeaveBalanceDays:0.#} ngày");
+
+        pdf.AddSectionHeading("II. Chi tiết Thu nhập, Bảo hiểm Bắt buộc & Thuế TNCN");
+        var rows = new List<IReadOnlyList<string>>
         {
-            container.Page(page =>
-            {
-                page.Size(PageSizes.A4);
-                page.Margin(26);
-                page.DefaultTextStyle(x => x.FontFamily(PdfFont).FontSize(9.5f).FontColor("#0F172A"));
+            new[] { "1", $"Lương cơ bản theo ngày công ({paidDays:0.#}/{stdDays:0.#})", "Thu nhập", $"{baseProRata:N0} đ" },
+            new[] { "2", $"Lương làm thêm giờ OT (Miễn thuế phần vượt: {exemptOt:N0} đ)", "Thu nhập", $"{otPay:N0} đ" },
+            new[] { "3", "Hoa hồng Kinh doanh / Hiệu suất KTV đã duyệt", "Thu nhập", $"{commission:N0} đ" },
+            new[] { "4", "Phụ cấp ăn ca (miễn thuế <= 730k) & Phụ cấp khác", "Thu nhập", $"{mealAllow + otherAllow:N0} đ" },
+            new[] { "5", "TỔNG THU NHẬP (GROSS PAY)", "Tổng Gross", $"{grossPay:N0} đ" },
+            new[] { "6", "Khấu trừ BHXH (8%) + BHYT (1.5%) + BHTN (1%)", "Khấu trừ", $"-{(bhxhEmp + bhytEmp + bhtnEmp):N0} đ" },
+            new[] { "7", $"Giảm trừ gia cảnh: {personalDed + depDed:N0}đ · TN tính thuế: {assessable:N0}đ", "Thuế TNCN", $"-{pitTax:N0} đ" },
+            new[] { "8", "TỔNG KHẤU TRỪ (Bảo hiểm + Thuế TNCN + Khác)", "Tổng trừ", $"-{totalDed:N0} đ" }
+        };
+        pdf.AddTable(["STT", "Khoản mục lương", "Nhóm", "Số tiền (VNĐ)"],
+            [0.45f, 3.2f, 1.1f, 1.35f], rows, "Chưa có chi tiết.", [false, false, false, true], boldLastRowIndex: 4);
 
-                page.Header().Column(col =>
-                {
-                    col.Item().Row(row =>
-                    {
-                        row.RelativeItem().Column(c =>
-                        {
-                            c.Item().Text(orgName.ToUpperInvariant()).Bold().FontSize(10).FontColor(TealHex);
-                            c.Item().Text("PHIẾU LƯƠNG NHÂN VIÊN (CHUẨN VN 2024–2026)").Bold().FontSize(15).FontColor("#0F172A");
-                        });
-                        row.ConstantItem(165).AlignRight().Column(c =>
-                        {
-                            c.Item().Text($"Kỳ lương: {period}").Bold().FontSize(10).FontColor(TealHex);
-                            c.Item().Text(isEstimated ? "Trạng thái: Tạm tính" : (isClosed ? "Trạng thái: Đã chốt sổ" : "Trạng thái: Đang mở")).FontSize(8.5f).FontColor(Colors.Grey.Darken1);
-                            c.Item().Text($"Ngày in: {nowVn:dd/MM/yyyy HH:mm}").FontSize(8).FontColor(Colors.Grey.Darken1);
-                        });
-                    });
-                    col.Item().PaddingTop(8).LineHorizontal(1.5f).LineColor(TealHex);
-                });
+        pdf.AddHighlightBanner(
+            $"THỰC NHẬN KỲ NÀY (NET PAY) · Bằng chữ: {MiniHrPdfWriter.AmountToVietnameseWords(netPay)}",
+            $"Chấm công kỳ: {attCount} ngày (Đi muộn: {lateCount}) · DN đóng thêm 23.5%: {erIns:N0} đ",
+            $"{netPay:N0} đ");
 
-                page.Content().PaddingVertical(12).Column(col =>
-                {
-                    col.Spacing(11);
+        if (isEstimated)
+        {
+            pdf.AddParagraph("Lưu ý: Nhân viên chưa phát sinh dòng lương kỳ này; số liệu đang tạm tính theo Luật BHXH 41/2024 & Thuế TNCN 7 bậc.", italic: true);
+        }
 
-                    col.Item().Border(1).BorderColor("#CBD5E1").Background("#F8FAFC").Padding(11).Column(info =>
-                    {
-                        info.Spacing(4);
-                        info.Item().Text("THÔNG TIN NHÂN VIÊN & CHÍNH SÁCH ÁP DỤNG").Bold().FontSize(9.5f).FontColor(TealHex);
-                        info.Item().Row(r =>
-                        {
-                            r.RelativeItem().Text($"Mã nhân viên: {emp.Code}").Bold();
-                            r.RelativeItem().Text($"Họ và tên: {emp.FullName}").Bold();
-                        });
-                        info.Item().Row(r =>
-                        {
-                            r.RelativeItem().Text($"Phòng ban: {emp.Department?.Name ?? "—"}");
-                            r.RelativeItem().Text($"Chức vụ: {emp.Position ?? "Nhân viên"}");
-                        });
-                        info.Item().Row(r =>
-                        {
-                            r.RelativeItem().Text($"Công tính lương: {paidDays:0.#} / {stdDays:0.#} ngày");
-                            r.RelativeItem().Text($"Người phụ thuộc: {emp.DependentsCount} · Vùng lương: {emp.WageRegion}");
-                        });
-                        info.Item().Row(r =>
-                        {
-                            r.RelativeItem().Text($"Ngân hàng: {emp.BankName ?? "—"} ({emp.BankAccountNo ?? "—"})");
-                            r.RelativeItem().Text($"Phép năm còn lại: {emp.LeaveBalanceDays:0.#} ngày");
-                        });
-                    });
+        pdf.AddSignatureRow("PHÒNG NHÂN SỰ", "Hoàng Lan Hương", "KẾ TOÁN TRƯỞNG", "Lê Hoàng Cường", "NGƯỜI LAO ĐỘNG", emp.FullName);
 
-                    col.Item().Text("CHI TIẾT THU NHẬP, BẢO HIỂM & THUẾ TNCN").Bold().FontSize(10.5f).FontColor(TealHex);
-                    col.Item().Table(table =>
-                    {
-                        table.ColumnsDefinition(c =>
-                        {
-                            c.ConstantColumn(32);
-                            c.RelativeColumn(3.1f);
-                            c.RelativeColumn(1.2f);
-                            c.ConstantColumn(125);
-                        });
-                        table.Header(h =>
-                        {
-                            PdfHeaderCell(h, "STT");
-                            PdfHeaderCell(h, "Khoản mục lương");
-                            PdfHeaderCell(h, "Nhóm");
-                            PdfHeaderCell(h, "Số tiền (VNĐ)", true);
-                        });
-
-                        PdfBodyCell(table, "1", "#FFFFFF");
-                        PdfBodyCell(table, $"Lương cơ bản theo ngày công ({paidDays:0.#}/{stdDays:0.#})", "#FFFFFF");
-                        PdfBodyCell(table, "Thu nhập", "#FFFFFF");
-                        PdfBodyCell(table, $"{baseProRata:N0} đ", "#FFFFFF", true);
-
-                        PdfBodyCell(table, "2", "#F8FAFC");
-                        PdfBodyCell(table, $"Lương làm thêm giờ OT (Miễn thuế phần vượt: {exemptOt:N0} đ)", "#F8FAFC");
-                        PdfBodyCell(table, "Thu nhập", "#F8FAFC");
-                        PdfBodyCell(table, $"{otPay:N0} đ", "#F8FAFC", true);
-
-                        PdfBodyCell(table, "3", "#FFFFFF");
-                        PdfBodyCell(table, "Hoa hồng Kinh doanh / Hiệu suất KTV đã duyệt", "#FFFFFF");
-                        PdfBodyCell(table, "Thu nhập", "#FFFFFF");
-                        PdfBodyCell(table, $"{commission:N0} đ", "#FFFFFF", true);
-
-                        PdfBodyCell(table, "4", "#F8FAFC");
-                        PdfBodyCell(table, "Phụ cấp ăn ca (miễn thuế ≤ 730k) & Phụ cấp khác", "#F8FAFC");
-                        PdfBodyCell(table, "Thu nhập", "#F8FAFC");
-                        PdfBodyCell(table, $"{mealAllow + otherAllow:N0} đ", "#F8FAFC", true);
-
-                        PdfBodyCell(table, "5", "#F0FDF4");
-                        PdfBodyCell(table, "TỔNG THU NHẬP (GROSS PAY)", "#F0FDF4", false, true);
-                        PdfBodyCell(table, "Tổng cộng", "#F0FDF4", false, true);
-                        PdfBodyCell(table, $"{grossPay:N0} đ", "#F0FDF4", true, true);
-
-                        PdfBodyCell(table, "6", "#FFFFFF");
-                        PdfBodyCell(table, "Khấu trừ BHXH (8%) + BHYT (1.5%) + BHTN (1%)", "#FFFFFF");
-                        PdfBodyCell(table, "Khấu trừ", "#FFFFFF");
-                        PdfBodyCell(table, $"-{(bhxhEmp + bhytEmp + bhtnEmp):N0} đ", "#FFFFFF", true);
-
-                        PdfBodyCell(table, "7", "#F8FAFC");
-                        PdfBodyCell(table, $"Giảm trừ gia cảnh: {personalDed + depDed:N0}đ · TN tính thuế: {assessable:N0}đ", "#F8FAFC");
-                        PdfBodyCell(table, "Thông tin thuế", "#F8FAFC");
-                        PdfBodyCell(table, $"{pitTax:N0} đ (TNCN)", "#F8FAFC", true);
-
-                        PdfBodyCell(table, "8", "#FFFFFF");
-                        PdfBodyCell(table, "Tổng khấu trừ (BH bắt buộc + Thuế TNCN + Khác)", "#FFFFFF", false, true);
-                        PdfBodyCell(table, "Khấu trừ", "#FFFFFF", false, true);
-                        PdfBodyCell(table, $"-{totalDed:N0} đ", "#FFFFFF", true, true);
-                    });
-
-                    col.Item().Border(1.5f).BorderColor(TealHex).Background("#ECFDF5").Padding(12).Row(r =>
-                    {
-                        r.RelativeItem().Column(c =>
-                        {
-                            c.Item().Text("THỰC NHẬN KỲ NÀY (NET PAY)").Bold().FontSize(10.5f).FontColor(TealHex);
-                            c.Item().Text($"Chấm công kỳ: {attCount} ngày (Đi muộn: {lateCount}) · DN đóng thêm 23.5%: {erIns:N0} đ").FontSize(8.2f).FontColor(Colors.Grey.Darken2);
-                        });
-                        r.ConstantItem(180).AlignRight().AlignMiddle().Text($"{netPay:N0} đ").Bold().FontSize(15).FontColor(TealHex);
-                    });
-
-                    if (isEstimated)
-                    {
-                        col.Item().Text("Lưu ý: Nhân viên chưa có kỳ bảng lương phát sinh; số liệu đang tạm tính theo quy định BHXH 2024–2026 & Thuế TNCN 7 bậc.")
-                            .Italic().FontSize(8.5f).FontColor(Colors.Grey.Darken2);
-                    }
-
-                    col.Item().PaddingTop(18).Row(r =>
-                    {
-                        r.RelativeItem().AlignCenter().Column(c =>
-                        {
-                            c.Item().Text("PHÒNG NHÂN SỰ / KẾ TOÁN").Bold().FontSize(9);
-                            c.Item().Text("(Ký và ghi rõ họ tên)").FontSize(8).FontColor(Colors.Grey.Darken1);
-                            c.Item().PaddingTop(38).Text("........................................").FontSize(8.5f);
-                        });
-                        r.RelativeItem().AlignCenter().Column(c =>
-                        {
-                            c.Item().Text("NGƯỜI LAO ĐỘNG XÁC NHẬN").Bold().FontSize(9);
-                            c.Item().Text("(Ký và ghi rõ họ tên)").FontSize(8).FontColor(Colors.Grey.Darken1);
-                            c.Item().PaddingTop(38).Text(emp.FullName).Bold().FontSize(9);
-                        });
-                    });
-                });
-
-                page.Footer().Row(row =>
-                {
-                    row.RelativeItem().Text($"Phiếu lương bảo mật · {orgName}").FontSize(8).FontColor(Colors.Grey.Darken1);
-                    row.RelativeItem().AlignRight().Text(x =>
-                    {
-                        x.Span("Trang ").FontSize(8);
-                        x.CurrentPageNumber().FontSize(8);
-                        x.Span(" / ").FontSize(8);
-                        x.TotalPages().FontSize(8);
-                    });
-                });
-            });
-        });
-
-        return doc.GeneratePdf();
+        return pdf.Finish();
     }
 
     public async Task<byte[]> ExportPayrollCostExcelAsync(string? period = null)
@@ -777,176 +610,246 @@ public sealed class HrExportService(AppDbContext db, ITenantContext tenant, IHrS
         var orgName = org?.Name ?? "MiniHR";
         var nowVn = VnTime.Now;
 
-        var doc = Document.Create(container =>
+        using var pdf = new MiniHrPdfWriter(
+            orgName.ToUpperInvariant(),
+            $"BÁO CÁO CHI PHÍ NHÂN SỰ (CTC) & THUẾ / BHXH — KỲ {rep.Period}",
+            "Total Cost to Company (Gross + 23.5% DN đóng), phân bổ Cost Center & nghĩa vụ ngân sách",
+            [
+                rep.Closed ? "Trạng thái: Đã chốt sổ" : "Trạng thái: Đang mở",
+                $"Ngày xuất: {nowVn:dd/MM/yyyy HH:mm}"
+            ],
+            $"MiniHR BI · {orgName} · Kỳ {rep.Period}",
+            landscape: true);
+
+        pdf.AddKpiRow([
+            ("Tổng Gross Pay", $"{rep.TotalGross:N0} đ", $"{rep.EmployeeCount} nhân sự"),
+            ("DN đóng 23.5%", $"{rep.TotalEmployerIns:N0} đ", "17.5% BH + 3% YT + 1% TN + 2% CĐ"),
+            ("Total CTC", $"{rep.TotalCtc:N0} đ", $"TB {rep.AvgCostPerHead:N0} đ/người"),
+            ("Thực nhận & TNCN", $"{rep.TotalNet:N0} đ", $"Thuế TNCN: {rep.TotalPit:N0} đ")
+        ]);
+
+        pdf.AddSectionHeading("1. Phân bổ Chi phí Nhân sự (CTC) theo Phòng ban & Cost Center");
+        var deptRows = rep.ByDepartment.Select(d => (IReadOnlyList<string>)[
+            d.DeptCode, d.DeptName, $"{d.Headcount}/{d.BudgetHeadcount}",
+            $"{d.GrossPay:N0}", $"{d.EmployerIns:N0}", $"{d.TotalCtc:N0}", $"{d.TotalNet:N0}"
+        ]).ToList();
+        pdf.AddTable(["Mã PB", "Phòng ban", "NS / ĐB", "Tổng Gross", "DN 23.5%", "Total CTC", "Thực nhận"],
+            [0.8f, 2.0f, 0.8f, 1.2f, 1.1f, 1.3f, 1.2f], deptRows, "Chưa có dữ liệu.",
+            [false, false, true, true, true, true, true]);
+
+        pdf.AddSectionHeading("2. Nghĩa vụ Bảo hiểm (BHXH/BHYT/BHTN/KPCĐ) & Thuế TNCN");
+        var taxRows = new List<IReadOnlyList<string>>
         {
-            container.Page(page =>
-            {
-                page.Size(PageSizes.A4);
-                page.Margin(24);
-                page.DefaultTextStyle(x => x.FontFamily(PdfFont).FontSize(8.8f).FontColor(Colors.Grey.Darken4));
+            new[] { "BHXH (NLĐ 8% / DN 17.5%, trần 46.8M)", $"{rep.TotalBhxhEmp:N0}", $"{rep.TotalBhxhEr:N0}", $"{rep.TotalBhxhEmp + rep.TotalBhxhEr:N0}" },
+            new[] { "BHYT (NLĐ 1.5% / DN 3.0%, trần 46.8M)", $"{rep.TotalBhytEmp:N0}", $"{rep.TotalBhytEr:N0}", $"{rep.TotalBhytEmp + rep.TotalBhytEr:N0}" },
+            new[] { "BHTN (NLĐ 1.0% / DN 1.0%, trần 20×LTTV vùng)", $"{rep.TotalBhtnEmp:N0}", $"{rep.TotalBhtnEr:N0}", $"{rep.TotalBhtnEmp + rep.TotalBhtnEr:N0}" },
+            new[] { "Kinh phí Công đoàn (DN 2.0%)", "0", $"{rep.TotalTradeUnionEr:N0}", $"{rep.TotalTradeUnionEr:N0}" },
+            new[] { "Thuế Thu nhập Cá nhân (TNCN lũy tiến 7 bậc)", $"{rep.TotalPit:N0}", "0", $"{rep.TotalPit:N0} đ" }
+        };
+        pdf.AddTable(["Khoản mục", "NLĐ đóng", "DN đóng", "Tổng nộp"],
+            [2.8f, 1.2f, 1.2f, 1.3f], taxRows, "Chưa có dữ liệu.",
+            [false, true, true, true], boldLastRowIndex: 4);
 
-                page.Header().Column(col =>
-                {
-                    col.Item().Row(row =>
-                    {
-                        row.RelativeItem().Column(c =>
-                        {
-                            c.Item().Text(orgName.ToUpperInvariant()).Bold().FontSize(9.5f).FontColor(TealHex);
-                            c.Item().Text($"BÁO CÁO CHI PHÍ NHÂN SỰ (CTC) & THUẾ / BHXH — KỲ {rep.Period}").Bold().FontSize(14).FontColor("#0F172A");
-                        });
-                        row.ConstantItem(150).AlignRight().Column(c =>
-                        {
-                            c.Item().Text($"Ngày xuất: {nowVn:dd/MM/yyyy HH:mm}").FontSize(8).FontColor(Colors.Grey.Darken1);
-                            c.Item().Text(rep.Closed ? "Trạng thái: Đã chốt sổ" : "Trạng thái: Đang mở").FontSize(8).FontColor(Colors.Grey.Darken1);
-                        });
-                    });
-                    col.Item().PaddingTop(6).LineHorizontal(1.5f).LineColor(TealHex);
-                });
+        if (rep.CommissionLeaderboard.Count > 0)
+        {
+            pdf.AddSectionHeading("3. Top Hoa hồng Sales & Hiệu suất KTV Xưởng");
+            var lbRows = rep.CommissionLeaderboard.Take(8).Select(c => (IReadOnlyList<string>)[
+                c.EmployeeCode, c.FullName, c.DeptName, c.Mode == CommissionMode.Sales ? "Sales/TMĐT" : "KTV Xưởng", $"{c.FinalAmount:N0} đ"
+            ]).ToList();
+            pdf.AddTable(["Mã NV", "Nhân viên", "Phòng ban", "Mô hình", "Hoa hồng"],
+                [0.8f, 1.8f, 1.5f, 1.0f, 1.2f], lbRows, "Chưa có dữ liệu.",
+                [false, false, false, false, true]);
+        }
 
-                page.Content().PaddingVertical(10).Column(col =>
-                {
-                    col.Spacing(11);
+        return pdf.Finish();
+    }
 
-                    col.Item().Row(row =>
-                    {
-                        row.Spacing(8);
-                        SummaryBox(row.RelativeItem(), "Tổng Gross Pay", $"{rep.TotalGross:N0} đ", $"{rep.EmployeeCount} nhân sự");
-                        SummaryBox(row.RelativeItem(), "DN đóng 23.5%", $"{rep.TotalEmployerIns:N0} đ", "17.5% BHXH + 3% YT + 1% TN + 2% CĐ");
-                        SummaryBox(row.RelativeItem(), "Total Cost to Company", $"{rep.TotalCtc:N0} đ", $"TB {rep.AvgCostPerHead:N0} đ/người");
-                        SummaryBox(row.RelativeItem(), "Thực nhận (Net) & TNCN", $"{rep.TotalNet:N0} đ", $"Thuế TNCN: {rep.TotalPit:N0} đ");
-                    });
+    public async Task<byte[]?> ExportOfferLetterPdfAsync(int candidateId)
+    {
+        var cand = await db.Candidates.AsNoTracking()
+            .Include(c => c.Requisition).ThenInclude(r => r!.Department)
+            .FirstOrDefaultAsync(c => c.Id == candidateId);
+        if (cand == null) return null;
 
-                    col.Item().Text("1. Phân bổ Chi phí Nhân sự (CTC) theo Phòng ban & Cost Center").Bold().FontSize(10.5f).FontColor(TealHex);
-                    col.Item().Table(table =>
-                    {
-                        table.ColumnsDefinition(c =>
-                        {
-                            c.ConstantColumn(50);
-                            c.RelativeColumn(1.8f);
-                            c.ConstantColumn(56);
-                            c.ConstantColumn(82);
-                            c.ConstantColumn(74);
-                            c.ConstantColumn(84);
-                            c.ConstantColumn(78);
-                        });
-                        table.Header(h =>
-                        {
-                            PdfHeaderCell(h, "Mã PB");
-                            PdfHeaderCell(h, "Phòng ban");
-                            PdfHeaderCell(h, "NS / ĐB", true);
-                            PdfHeaderCell(h, "Tổng Gross", true);
-                            PdfHeaderCell(h, "DN 23.5%", true);
-                            PdfHeaderCell(h, "Total CTC", true);
-                            PdfHeaderCell(h, "Thực nhận", true);
-                        });
-                        for (int i = 0; i < rep.ByDepartment.Count; i++)
-                        {
-                            var d = rep.ByDepartment[i];
-                            var bg = i % 2 == 1 ? "#F8FAFC" : "#FFFFFF";
-                            PdfBodyCell(table, d.DeptCode, bg);
-                            PdfBodyCell(table, d.DeptName, bg);
-                            PdfBodyCell(table, $"{d.Headcount}/{d.BudgetHeadcount}", bg, true);
-                            PdfBodyCell(table, $"{d.GrossPay:N0}", bg, true);
-                            PdfBodyCell(table, $"{d.EmployerIns:N0}", bg, true);
-                            PdfBodyCell(table, $"{d.TotalCtc:N0}", bg, true, true);
-                            PdfBodyCell(table, $"{d.TotalNet:N0}", bg, true);
-                        }
-                    });
+        var org = await db.Orgs.AsNoTracking().FirstOrDefaultAsync(o => o.Id == tenant.OrgId);
+        var scorecards = await db.InterviewScorecards.AsNoTracking().Where(s => s.CandidateId == candidateId).OrderBy(s => s.ScheduledAt).ToListAsync();
+        var orgName = org?.Name ?? "VinaCore HR";
+        decimal grossSalary = cand.OfferedSalary > 0 ? cand.OfferedSalary : (cand.ExpectedSalary > 0 ? cand.ExpectedSalary : cand.Requisition?.SalaryMin ?? 18_000_000m);
+        decimal mealAllow = 730_000m;
+        decimal transportAllow = 500_000m;
+        var calc = PayrollCalculator.Calculate(new PayrollCalcInput(BaseSalary: grossSalary, InsuranceSalary: grossSalary, MealAllowance: mealAllow, TaxableAllowances: transportAllow));
+        var nowVn = VnTime.Now;
+        var validUntil = cand.OfferValidUntil ?? VnTime.Today.AddDays(7);
 
-                    col.Item().Text("2. Nghĩa vụ Bảo hiểm (BHXH/BHYT/BHTN/KPCĐ) & Thuế TNCN").Bold().FontSize(10.5f).FontColor(TealHex);
-                    col.Item().Table(table =>
-                    {
-                        table.ColumnsDefinition(c =>
-                        {
-                            c.RelativeColumn(2f);
-                            c.ConstantColumn(90);
-                            c.ConstantColumn(95);
-                            c.ConstantColumn(95);
-                        });
-                        table.Header(h =>
-                        {
-                            PdfHeaderCell(h, "Khoản mục");
-                            PdfHeaderCell(h, "NLĐ đóng", true);
-                            PdfHeaderCell(h, "DN đóng", true);
-                            PdfHeaderCell(h, "Tổng nộp", true);
-                        });
-                        PdfBodyCell(table, "BHXH (NLĐ 8% / DN 17.5%, trần 46.8M)", "#FFFFFF");
-                        PdfBodyCell(table, $"{rep.TotalBhxhEmp:N0}", "#FFFFFF", true);
-                        PdfBodyCell(table, $"{rep.TotalBhxhEr:N0}", "#FFFFFF", true);
-                        PdfBodyCell(table, $"{rep.TotalBhxhEmp + rep.TotalBhxhEr:N0}", "#FFFFFF", true);
+        using var pdf = new MiniHrPdfWriter(
+            orgName.ToUpperInvariant(),
+            "THƯ MỜI NHẬN VIỆC (OFFER LETTER)",
+            $"Vị trí: {cand.Requisition?.Title ?? "Chuyên viên"} · Bộ phận: {cand.Requisition?.Department?.Name ?? "—"}",
+            [
+                $"Mã hồ sơ: {cand.Code}",
+                $"Hiệu lực đến: {validUntil:dd/MM/yyyy}",
+                $"Ngày phát hành: {nowVn:dd/MM/yyyy}"
+            ],
+            $"Thư mời nhận việc · {orgName} · {cand.Code}");
 
-                        PdfBodyCell(table, "BHYT (NLĐ 1.5% / DN 3.0%, trần 46.8M)", "#F8FAFC");
-                        PdfBodyCell(table, $"{rep.TotalBhytEmp:N0}", "#F8FAFC", true);
-                        PdfBodyCell(table, $"{rep.TotalBhytEr:N0}", "#F8FAFC", true);
-                        PdfBodyCell(table, $"{rep.TotalBhytEmp + rep.TotalBhytEr:N0}", "#F8FAFC", true);
+        pdf.AddSectionHeading("I. Thông tin Ứng viên & Vị trí Đề xuất");
+        pdf.AddSummaryBox(
+            $"Ứng viên: {cand.FullName}   |   Email: {cand.Email ?? "—"}   |   SĐT: {cand.Phone ?? "—"}",
+            $"Vị trí tuyển dụng: {cand.Requisition?.Title ?? "—"} ({cand.Requisition?.Code ?? "—"})   |   Hình thức: {cand.Requisition?.EmploymentType ?? "Toàn thời gian"}",
+            $"Phòng ban trực thuộc: {cand.Requisition?.Department?.Name ?? "—"}   |   Quản lý tuyển dụng: {cand.Requisition?.HiringManagerName ?? "Trưởng bộ phận"}",
+            $"Thời gian thử việc: 60 ngày (hưởng 85% lương chính thức hoặc thỏa thuận) · Dự kiến nhận việc: {VnTime.Today.AddDays(10):dd/MM/yyyy}");
 
-                        PdfBodyCell(table, "BHTN (NLĐ 1.0% / DN 1.0%, trần 20×LTTV vùng)", "#FFFFFF");
-                        PdfBodyCell(table, $"{rep.TotalBhtnEmp:N0}", "#FFFFFF", true);
-                        PdfBodyCell(table, $"{rep.TotalBhtnEr:N0}", "#FFFFFF", true);
-                        PdfBodyCell(table, $"{rep.TotalBhtnEmp + rep.TotalBhtnEr:N0}", "#FFFFFF", true);
+        pdf.AddSectionHeading("II. Gói Thu nhập & Phúc lợi (Ước tính Net chuẩn VN 2026)");
+        var pkgRows = new List<IReadOnlyList<string>>
+        {
+            new[] { "1", "Lương gộp chính thức hàng tháng (Base Gross)", $"{grossSalary:N0} đ" },
+            new[] { "2", "Phụ cấp ăn trưa (miễn thuế TNCN theo quy chế)", $"{mealAllow:N0} đ" },
+            new[] { "3", "Phụ cấp đi lại / điện thoại hàng tháng", $"{transportAllow:N0} đ" },
+            new[] { "4", "Tổng thu nhập Gross tháng (chưa gồm thưởng KPI/OT)", $"{grossSalary + mealAllow + transportAllow:N0} đ" },
+            new[] { "5", "Bảo hiểm NLĐ đóng (10.5%: BHXH 8% + BHYT 1.5% + BHTN 1%)", $"-{calc.TotalEmpIns:N0} đ" },
+            new[] { "6", "Thuế TNCN tạm tính (giảm trừ bản thân 11.000.000 đ)", $"-{calc.PitTax:N0} đ" },
+            new[] { "7", "Doanh nghiệp đóng bổ sung (23.5% BHXH/BHYT/BHTN/KPCĐ)", $"+{calc.TotalEmployerIns:N0} đ" }
+        };
+        pdf.AddTable(["STT", "Khoản mục đãi ngộ", "Giá trị / Tháng"],
+            [0.45f, 3.6f, 1.5f], pkgRows, "Chưa có gói lương.", [false, false, true], boldLastRowIndex: 3);
 
-                        PdfBodyCell(table, "Kinh phí Công đoàn (DN 2.0%)", "#F8FAFC");
-                        PdfBodyCell(table, "0", "#F8FAFC", true);
-                        PdfBodyCell(table, $"{rep.TotalTradeUnionEr:N0}", "#F8FAFC", true);
-                        PdfBodyCell(table, $"{rep.TotalTradeUnionEr:N0}", "#F8FAFC", true);
+        pdf.AddHighlightBanner(
+            $"THU NHẬP THỰC NHẬN DỰ KIẾN (EST. NET) · {MiniHrPdfWriter.AmountToVietnameseWords(calc.Net)}",
+            $"Quỹ phép năm: 12 ngày/năm + Bảo hiểm đầy đủ + Khám sức khỏe định kỳ + Lương tháng 13",
+            $"{calc.Net:N0} đ");
 
-                        PdfBodyCell(table, "Thuế Thu nhập Cá nhân (TNCN lũy tiến 7 bậc)", "#ECFDF5", false, true);
-                        PdfBodyCell(table, $"{rep.TotalPit:N0}", "#ECFDF5", true, true);
-                        PdfBodyCell(table, "0", "#ECFDF5", true, true);
-                        PdfBodyCell(table, $"{rep.TotalPit:N0} đ", "#ECFDF5", true, true);
-                    });
+        if (scorecards.Count > 0)
+        {
+            pdf.AddSectionHeading("III. Tóm tắt Kết quả Đánh giá Phỏng vấn");
+            var scRows = scorecards.Select(s => (IReadOnlyList<string>)[
+                s.RoundName, s.InterviewerName, $"{s.OverallScore:0.#}/10", Ui.RecText(s.Recommendation).t, s.Notes ?? "—"
+            ]).ToList();
+            pdf.AddTable(["Vòng PV", "Người phỏng vấn", "Điểm TB", "Kết luận", "Nhận xét"],
+                [1.4f, 1.3f, 0.7f, 1.1f, 2.0f], scRows);
+        }
 
-                    if (rep.CommissionLeaderboard.Count > 0)
-                    {
-                        col.Item().Text("3. Top Hoa hồng Sales & Hiệu suất KTV Xưởng").Bold().FontSize(10.5f).FontColor(TealHex);
-                        col.Item().Table(table =>
-                        {
-                            table.ColumnsDefinition(c =>
-                            {
-                                c.ConstantColumn(55);
-                                c.RelativeColumn(1.8f);
-                                c.RelativeColumn(1.5f);
-                                c.ConstantColumn(75);
-                                c.ConstantColumn(95);
-                            });
-                            table.Header(h =>
-                            {
-                                PdfHeaderCell(h, "Mã NV");
-                                PdfHeaderCell(h, "Nhân viên");
-                                PdfHeaderCell(h, "Phòng ban");
-                                PdfHeaderCell(h, "Mô hình");
-                                PdfHeaderCell(h, "Hoa hồng", true);
-                            });
-                            var top = rep.CommissionLeaderboard.Take(8).ToList();
-                            for (int i = 0; i < top.Count; i++)
-                            {
-                                var c = top[i];
-                                var bg = i % 2 == 1 ? "#F8FAFC" : "#FFFFFF";
-                                PdfBodyCell(table, c.EmployeeCode, bg);
-                                PdfBodyCell(table, c.FullName, bg);
-                                PdfBodyCell(table, c.DeptName, bg);
-                                PdfBodyCell(table, c.Mode == CommissionMode.Sales ? "Sales/TMĐT" : "KTV Xưởng", bg);
-                                PdfBodyCell(table, $"{c.FinalAmount:N0} đ", bg, true, true);
-                            }
-                        });
-                    }
-                });
+        pdf.AddParagraph($"Vui lòng phản hồi xác nhận nhận việc trước ngày {validUntil:dd/MM/yyyy}. Chúng tôi rất mong được đồng hành cùng {cand.FullName} tại {orgName}.", italic: true);
+        pdf.AddSignatureRow("TRƯỞNG PHÒNG NHÂN SỰ", "Hoàng Lan Hương", "GIÁM ĐỐC ĐIỀU HÀNH", "Trịnh Minh Quân", "ỨNG VIÊN XÁC NHẬN", cand.FullName);
 
-                page.Footer().Row(row =>
-                {
-                    row.RelativeItem().Text($"MiniHR BI · {orgName}").FontSize(8).FontColor(Colors.Grey.Darken1);
-                    row.RelativeItem().AlignRight().Text(x =>
-                    {
-                        x.Span("Trang ").FontSize(8);
-                        x.CurrentPageNumber().FontSize(8);
-                        x.Span(" / ").FontSize(8);
-                        x.TotalPages().FontSize(8);
-                    });
-                });
-            });
-        });
+        return pdf.Finish();
+    }
 
-        return doc.GeneratePdf();
+    public async Task<byte[]> ExportComplianceSummaryExcelAsync(string? period = null)
+    {
+        var rep = await hrSvc.GetBhxhPitSummaryAsync(period);
+        using var wb = new XLWorkbook();
+
+        // 1. D02-LT BHXH
+        var wsBh = wb.Worksheets.Add("D02-LT BHXH");
+        WriteHeader(wsBh, ["Kỳ", "Mã NV", "Họ và tên", "Phòng ban", "Số sổ BHXH", "Vùng", "Trạng thái D02-LT", "Quỹ đóng BHXH/YT", "Quỹ đóng BHTN", "NLĐ (10.5%)", "DN BH (21.5%)", "KPCĐ (2%)"],
+            [10, 12, 22, 22, 16, 8, 22, 18, 18, 16, 16, 14]);
+        for (int i = 0; i < rep.Lines.Count; i++)
+        {
+            var l = rep.Lines[i];
+            int r = i + 2;
+            wsBh.Cell(r, 1).Value = rep.Period;
+            wsBh.Cell(r, 2).Value = l.EmployeeCode;
+            wsBh.Cell(r, 3).Value = l.FullName;
+            wsBh.Cell(r, 4).Value = l.DeptName;
+            wsBh.Cell(r, 5).Value = l.SocialInsNo;
+            wsBh.Cell(r, 6).Value = $"Vùng {l.WageRegion}";
+            wsBh.Cell(r, 7).Value = l.ChangeType;
+            wsBh.Cell(r, 8).Value = l.BhxhBhytBase;
+            wsBh.Cell(r, 9).Value = l.BhtnBase;
+            wsBh.Cell(r, 10).Value = l.BhxhEmp + l.BhytEmp + l.BhtnEmp;
+            wsBh.Cell(r, 11).Value = l.BhxhEr + l.BhytEr + l.BhtnEr;
+            wsBh.Cell(r, 12).Value = l.TradeUnionEr;
+            for (int c = 8; c <= 12; c++) wsBh.Cell(r, c).Style.NumberFormat.Format = "#,##0";
+        }
+
+        // 2. 05/KK-TNCN
+        var wsPit = wb.Worksheets.Add("05KK-TNCN Thuế TNCN");
+        WriteHeader(wsPit, ["Kỳ", "Mã NV", "Họ và tên", "Mã số thuế", "NPT", "Tổng Gross", "Miễn thuế", "Giảm trừ GC", "TN Tính thuế", "Bậc thuế", "Thuế TNCN khấu trừ"],
+            [10, 12, 22, 16, 8, 18, 16, 18, 18, 20, 18]);
+        for (int i = 0; i < rep.Lines.Count; i++)
+        {
+            var l = rep.Lines[i];
+            int r = i + 2;
+            wsPit.Cell(r, 1).Value = rep.Period;
+            wsPit.Cell(r, 2).Value = l.EmployeeCode;
+            wsPit.Cell(r, 3).Value = l.FullName;
+            wsPit.Cell(r, 4).Value = l.TaxCode;
+            wsPit.Cell(r, 5).Value = l.DependentsCount;
+            wsPit.Cell(r, 6).Value = l.GrossPay;
+            wsPit.Cell(r, 7).Value = l.ExemptIncome;
+            wsPit.Cell(r, 8).Value = l.FamilyDeduction;
+            wsPit.Cell(r, 9).Value = l.AssessableIncome;
+            wsPit.Cell(r, 10).Value = l.PitBracketLabel;
+            wsPit.Cell(r, 11).Value = l.PitTax;
+            foreach (int c in new[] { 6, 7, 8, 9, 11 }) wsPit.Cell(r, c).Style.NumberFormat.Format = "#,##0";
+            wsPit.Cell(r, 11).Style.Font.Bold = true;
+        }
+
+        // 3. Phân bố bậc thuế
+        var wsDist = wb.Worksheets.Add("Phân bố Bậc thuế");
+        WriteHeader(wsDist, ["Bậc thuế", "Mô tả khung", "Số nhân sự", "Tổng TN Tính thuế", "Tổng Thuế TNCN"],
+            [12, 28, 14, 22, 20]);
+        for (int i = 0; i < rep.BracketDistribution.Count; i++)
+        {
+            var b = rep.BracketDistribution[i];
+            int r = i + 2;
+            wsDist.Cell(r, 1).Value = b.Bracket;
+            wsDist.Cell(r, 2).Value = b.Label;
+            wsDist.Cell(r, 3).Value = b.EmployeeCount;
+            wsDist.Cell(r, 4).Value = b.TotalAssessable;
+            wsDist.Cell(r, 5).Value = b.TotalTax;
+            wsDist.Cell(r, 4).Style.NumberFormat.Format = "#,##0";
+            wsDist.Cell(r, 5).Style.NumberFormat.Format = "#,##0";
+        }
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
+    public async Task<byte[]> ExportComplianceSummaryPdfAsync(string? period = null)
+    {
+        var org = await db.Orgs.AsNoTracking().FirstOrDefaultAsync(o => o.Id == tenant.OrgId);
+        var rep = await hrSvc.GetBhxhPitSummaryAsync(period);
+        var orgName = org?.Name ?? "MiniHR";
+
+        using var pdf = new MiniHrPdfWriter(
+            orgName.ToUpperInvariant(),
+            $"BẢNG KÊ BHXH (D02-LT) & THUẾ TNCN (05/KK-TNCN) — KỲ {rep.Period}",
+            "Tổng hợp nghĩa vụ BHXH/BHYT/BHTN/KPCĐ & khấu trừ thuế TNCN lũy tiến 7 bậc",
+            [
+                rep.Closed ? "Trạng thái: Đã chốt sổ" : "Trạng thái: Đang mở",
+                $"Ngày xuất: {VnTime.Now:dd/MM/yyyy HH:mm}"
+            ],
+            $"MiniHR Compliance · {orgName} · Kỳ {rep.Period}",
+            landscape: true);
+
+        pdf.AddKpiRow([
+            ("Tham gia BHXH", $"{rep.EligibleCount} NV", $"Miễn/Tạm giảm: {rep.ExemptCount} NV"),
+            ("BH NLĐ (10.5%)", $"{rep.TotalEmpIns:N0} đ", "8% BHXH + 1.5% YT + 1% TN"),
+            ("BH DN + KPCĐ (23.5%)", $"{rep.TotalErIns + rep.TotalTradeUnion:N0} đ", $"KPCĐ 2%: {rep.TotalTradeUnion:N0} đ"),
+            ("Thuế TNCN 05/KK", $"{rep.TotalPitTax:N0} đ", $"TNTT: {rep.TotalAssessableIncome:N0} đ")
+        ]);
+
+        pdf.AddSectionHeading("1. Phân bố Nhân sự theo Bậc Thuế TNCN (05/KK-TNCN)");
+        var distRows = rep.BracketDistribution.Select(b => (IReadOnlyList<string>)[
+            $"Bậc {b.Bracket}", b.Label, b.EmployeeCount.ToString(), $"{b.TotalAssessable:N0}", $"{b.TotalTax:N0} đ"
+        ]).ToList();
+        pdf.AddTable(["Bậc", "Khung thu nhập tính thuế", "Số NV", "Tổng TN Tính thuế", "Tổng Thuế TNCN"],
+            [0.8f, 2.4f, 0.8f, 1.5f, 1.5f], distRows, "Chưa có dữ liệu.", [false, false, true, true, true]);
+
+        pdf.AddSectionHeading($"2. Chi tiết Kê khai D02-LT & Khấu trừ Thuế TNCN ({rep.Lines.Count} nhân viên)");
+        var lineRows = rep.Lines.Select(l => (IReadOnlyList<string>)[
+            l.EmployeeCode, l.FullName, l.SocialInsNo, l.ChangeType,
+            $"{l.BhxhBhytBase:N0}", $"{l.BhxhEmp + l.BhytEmp + l.BhtnEmp:N0}",
+            $"{l.BhxhEr + l.BhytEr + l.BhtnEr + l.TradeUnionEr:N0}",
+            $"{l.AssessableIncome:N0}", $"{l.PitTax:N0} đ"
+        ]).ToList();
+        pdf.AddTable(["Mã NV", "Nhân viên", "Sổ BHXH", "Biến động D02-LT", "Quỹ BH", "NLĐ 10.5%", "DN 23.5%", "TN Tính thuế", "Thuế TNCN"],
+            [0.7f, 1.5f, 0.9f, 1.4f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f], lineRows, "Chưa có dữ liệu bảng lương kỳ này.",
+            [false, false, false, false, true, true, true, true, true]);
+
+        return pdf.Finish();
     }
 
     private static void WriteHeader(IXLWorksheet ws, string[] headers, double[] widths)
@@ -963,30 +866,5 @@ public sealed class HrExportService(AppDbContext db, ITenantContext tenant, IHrS
         }
         ws.Row(1).Height = 24;
         ws.SheetView.FreezeRows(1);
-    }
-
-    private static void SummaryBox(IContainer container, string label, string value, string sub)
-    {
-        container.Border(1).BorderColor("#CBD5E1").Background("#F8FAFC").Padding(8).Column(c =>
-        {
-            c.Item().Text(label).FontSize(8).FontColor(Colors.Grey.Darken2);
-            c.Item().Text(value).Bold().FontSize(11.5f).FontColor(TealHex);
-            c.Item().Text(sub).FontSize(7.5f).FontColor(Colors.Grey.Darken1);
-        });
-    }
-
-    private static void PdfHeaderCell(TableCellDescriptor h, string text, bool right = false)
-    {
-        var cell = h.Cell().Background(TealHex).PaddingVertical(5).PaddingHorizontal(6);
-        var txt = right ? cell.AlignRight().Text(text) : cell.Text(text);
-        txt.Bold().FontSize(8.2f).FontColor(Colors.White);
-    }
-
-    private static void PdfBodyCell(TableDescriptor t, string text, string bg, bool right = false, bool bold = false)
-    {
-        var cell = t.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").PaddingVertical(4).PaddingHorizontal(6);
-        var txt = right ? cell.AlignRight().Text(text) : cell.Text(text);
-        txt.FontSize(8.2f);
-        if (bold) txt.Bold();
     }
 }

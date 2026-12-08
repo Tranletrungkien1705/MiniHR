@@ -70,6 +70,13 @@ export const api = {
   approveOvertime: (id, b) => req(`/overtimes/${id}/approve`, { method: 'POST', body: b }),
   cancelOvertime: (id, reason) => req(`/overtimes/${id}/cancel`, { method: 'POST', body: { reason } }),
   deleteOvertime: (id) => req(`/overtimes/${id}`, { method: 'DELETE' }),
+  calculateOvertime: (b) => req('/overtimes/calculate', { method: 'POST', body: b }),
+
+  shifts: () => req('/shifts'),
+  saveShift: (b) => req('/shifts', { method: 'POST', body: b }),
+  deleteShift: (id) => req(`/shifts/${id}`, { method: 'DELETE' }),
+  shiftSchedules: (params) => req(`/shift-schedules${qs(params)}`),
+  bulkAssignShift: (b) => req('/shift-schedules/bulk', { method: 'POST', body: b }),
 
   commissionPolicies: () => req('/commission-policies'),
   saveCommissionPolicy: (b) => req('/commission-policies', { method: 'POST', body: b }),
@@ -95,14 +102,45 @@ export const api = {
   checkIn: (id) => req(`/attendances/${id}/checkin`, { method: 'POST' }),
   checkOut: (id) => req(`/attendances/${id}/checkout`, { method: 'POST' }),
 
+  // Wave 2-3: ATS Recruitment
+  requisitions: (params) => req(`/recruitment/requisitions${qs(params)}`),
+  saveRequisition: (b) => req('/recruitment/requisitions', { method: 'POST', body: b }),
+  candidates: (params) => req(`/recruitment/candidates${qs(params)}`),
+  createCandidate: (b) => req('/recruitment/candidates', { method: 'POST', body: b }),
+  advanceCandidate: (id, b) => req(`/recruitment/candidates/${id}/stage`, { method: 'POST', body: b }),
+  scorecards: (candidateId) => req(`/recruitment/scorecards${qs({ candidateId })}`),
+  createScorecard: (b) => req('/recruitment/scorecards', { method: 'POST', body: b }),
+
+  // Wave 2-3: Checklists
+  checklists: (params) => req(`/checklists${qs(params)}`),
+  createChecklist: (b) => req('/checklists', { method: 'POST', body: b }),
+  addChecklistItem: (id, b) => req(`/checklists/${id}/items`, { method: 'POST', body: b }),
+  toggleChecklistItem: (itemId) => req(`/checklist-tasks/${itemId}/toggle`, { method: 'POST' }),
+  deleteChecklist: (id) => req(`/checklists/${id}`, { method: 'DELETE' }),
+
+  // Wave 2-3: OKR / KPI Performance
+  perfCycles: () => req('/performance/cycles'),
+  savePerfCycle: (b) => req('/performance/cycles', { method: 'POST', body: b }),
+  perfReviews: (params) => req(`/performance/reviews${qs(params)}`),
+  savePerfReview: (b) => req('/performance/reviews', { method: 'POST', body: b }),
+  advancePerfReview: (id, b) => req(`/performance/reviews/${id}/advance`, { method: 'POST', body: b }),
+
+  // Wave 2-3: Statutory Policies & Reports
+  statutoryPolicies: () => req('/statutory-policies'),
+  saveStatutoryPolicy: (b) => req('/statutory-policies', { method: 'POST', body: b }),
   payrollCostReport: (period) => req(`/reports/payroll-cost${qs({ period })}`),
+  bhxhPitReport: (period) => req(`/reports/bhxh-pit${qs({ period })}`),
+  auditLogs: (params) => req(`/reports/audit-logs${qs(params)}`),
 
   exportPayrollUrl: (id) => `${base}/payrolls/${id}/export`,
   exportExcelUrl: () => `${base}/export/hr.xlsx`,
   exportPdfUrl: () => `${base}/export/hr.pdf`,
-  exportPayslipUrl: (id) => `${base}/export/employees/${id}/payslip.pdf`,
+  exportPayslipUrl: (id, period) => `${base}/export/employees/${id}/payslip.pdf${qs({ period })}`,
+  exportOfferUrl: (candidateId) => `${base}/export/candidates/${candidateId}/offer.pdf`,
   exportPayrollCostExcelUrl: (period) => `${base}/export/payroll-cost.xlsx${qs({ period })}`,
-  exportPayrollCostPdfUrl: (period) => `${base}/export/payroll-cost.pdf${qs({ period })}`
+  exportPayrollCostPdfUrl: (period) => `${base}/export/payroll-cost.pdf${qs({ period })}`,
+  exportBhxhPitExcelUrl: (period) => `${base}/export/bhxh-pit.xlsx${qs({ period })}`,
+  exportBhxhPitPdfUrl: (period) => `${base}/export/bhxh-pit.pdf${qs({ period })}`
 }
 
 export const fmtMoney = (n) => Math.round(Number(n ?? 0)).toLocaleString('vi-VN') + 'đ'
@@ -122,6 +160,12 @@ export const OTTYPES = ['Ngày thường (150%)', 'Cuối tuần (200%)', 'Ngày
 export const OTSTATUS = ['Nháp', 'Chờ duyệt C1', 'Chờ duyệt C2 (HR)', 'Đã duyệt', 'Từ chối', 'Đã hủy']
 export const COMMMODES = ['Sales / TMĐT', 'KTV Xưởng']
 export const COMMSTATUS = ['Nháp', 'Chờ duyệt', 'Đã duyệt', 'Từ chối', 'Đã chi trả']
+export const REQSTATUS = ['Nháp', 'Đang tuyển', 'Đang phỏng vấn', 'Đã đóng', 'Đã hủy']
+export const CANDSTAGES = ['Mới nộp CV', 'Sàng lọc CV', 'Phỏng vấn V1', 'Bài test Chuyên môn', 'Phỏng vấn GĐ', 'Đã gửi Offer', 'Đã nhận việc', 'Không phù hợp']
+export const RECS = ['Rất nên tuyển', 'Đề xuất tuyển', 'Cân nhắc thêm', 'Không đạt']
+export const CHECKFLOWS = ['Onboarding (Tiếp nhận)', 'Offboarding (Nghỉ việc)']
+export const CHECKSTATUS = ['Chưa bắt đầu', 'Đang thực hiện', 'Hoàn tất']
+export const PERFSTATUS = ['Mục tiêu Nháp', 'NV đã tự chấm', 'QL đã đánh giá', 'Đã hiệu chuẩn', 'NV đã xác nhận']
 export const WAGEREGIONS = [
   { value: 1, label: 'Vùng I (4.960.000đ)' },
   { value: 2, label: 'Vùng II (4.410.000đ)' },

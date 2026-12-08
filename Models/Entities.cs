@@ -21,6 +21,14 @@ public enum OvertimeStatus { Draft = 0, PendingL1 = 1, PendingL2 = 2, Approved =
 public enum CommissionMode { Sales = 0, Technician = 1 }
 public enum CommissionStatus { Draft = 0, Pending = 1, Approved = 2, Rejected = 3, Paid = 4 }
 
+public enum RequisitionStatus { Draft = 0, Open = 1, Interviewing = 2, Closed = 3, Cancelled = 4 }
+public enum CandidateStage { Applied = 0, Screening = 1, Interview1 = 2, TechnicalTest = 3, FinalInterview = 4, OfferSent = 5, Hired = 6, Rejected = 7 }
+public enum InterviewRecommendation { StrongHire = 0, Hire = 1, Hold = 2, NoHire = 3 }
+public enum ChecklistFlowType { Onboarding = 0, Offboarding = 1 }
+public enum ChecklistStatus { NotStarted = 0, InProgress = 1, Completed = 2 }
+public enum PerformanceCycleStatus { Draft = 0, Active = 1, Calibration = 2, Closed = 3 }
+public enum PerformanceReviewStatus { Draft = 0, SelfSubmitted = 1, ManagerReviewed = 2, Calibrated = 3, Acknowledged = 4 }
+
 public class Department : IOrgOwned
 {
     public int Id { get; set; }
@@ -249,10 +257,208 @@ public class Attendance : IOrgOwned
     public Guid OrgId { get; set; }
     public int EmployeeId { get; set; }
     public string EmployeeName { get; set; } = "";
+    public int? ShiftId { get; set; }
     public DateTime WorkDate { get; set; } = VnTime.Today;
     public DateTime? CheckIn { get; set; }
     public DateTime? CheckOut { get; set; }
+    public int LateMinutes { get; set; }
+    public int EarlyMinutes { get; set; }
     public AttendanceStatus Status { get; set; } = AttendanceStatus.Present;
     public string? Note { get; set; }
     public double WorkHours => (CheckIn != null && CheckOut != null) ? Math.Round((CheckOut.Value - CheckIn.Value).TotalHours, 1) : 0;
+}
+
+/// <summary>Ca làm việc chuẩn (theo xưởng / văn phòng / livestream).</summary>
+public class WorkShift : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string StartTime { get; set; } = "08:00";
+    public string EndTime { get; set; } = "17:30";
+    public int BreakMinutes { get; set; } = 90;
+    public decimal StandardHours { get; set; } = 8.0m;
+    public int GraceLateMinutes { get; set; } = 15;
+    public bool IsOvernight { get; set; }
+    public bool IsActive { get; set; } = true;
+}
+
+/// <summary>Phân ca làm việc theo nhân viên & ngày.</summary>
+public class ShiftSchedule : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public int EmployeeId { get; set; }
+    public int ShiftId { get; set; }
+    public DateTime WorkDate { get; set; } = VnTime.Today;
+    public bool IsDayOff { get; set; }
+    public string? Note { get; set; }
+    public Employee? Employee { get; set; }
+    public WorkShift? Shift { get; set; }
+}
+
+/// <summary>Yêu cầu tuyển dụng (ATS Job Requisition).</summary>
+public class JobRequisition : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Code { get; set; } = "";
+    public string Title { get; set; } = "";
+    public int? DepartmentId { get; set; }
+    public int HeadcountTarget { get; set; } = 1;
+    public int HiredCount { get; set; }
+    public decimal SalaryMin { get; set; }
+    public decimal SalaryMax { get; set; }
+    public string EmploymentType { get; set; } = "Toàn thời gian";
+    public string Priority { get; set; } = "Normal"; // High | Normal | Low
+    public DateTime? TargetDate { get; set; }
+    public RequisitionStatus Status { get; set; } = RequisitionStatus.Open;
+    public string? HiringManagerName { get; set; }
+    public string? Description { get; set; }
+    public DateTime CreatedAt { get; set; } = VnTime.Now;
+    public Department? Department { get; set; }
+}
+
+/// <summary>Ứng viên tuyển dụng (ATS Candidate Pipeline).</summary>
+public class Candidate : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Code { get; set; } = "";
+    public int RequisitionId { get; set; }
+    public string FullName { get; set; } = "";
+    public string? Email { get; set; }
+    public string? Phone { get; set; }
+    public string Source { get; set; } = "TopCV";
+    public CandidateStage Stage { get; set; } = CandidateStage.Applied;
+    public decimal ExpectedSalary { get; set; }
+    public decimal OfferedSalary { get; set; }
+    public DateTime? OfferValidUntil { get; set; }
+    public DateTime? OfferAcceptedAt { get; set; }
+    public int? HiredEmployeeId { get; set; }
+    public string? ResumeNote { get; set; }
+    public DateTime CreatedAt { get; set; } = VnTime.Now;
+    public JobRequisition? Requisition { get; set; }
+}
+
+/// <summary>Phiếu chấm điểm phỏng vấn (ATS Interview Scorecard).</summary>
+public class InterviewScorecard : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public int CandidateId { get; set; }
+    public string RoundName { get; set; } = "Vòng 1: Chuyên môn";
+    public string InterviewerName { get; set; } = "";
+    public DateTime ScheduledAt { get; set; } = VnTime.Now;
+    public decimal TechnicalScore { get; set; } = 8m;
+    public decimal CultureScore { get; set; } = 8m;
+    public decimal CommunicationScore { get; set; } = 8m;
+    public decimal OverallScore { get; set; } = 8m;
+    public InterviewRecommendation Recommendation { get; set; } = InterviewRecommendation.Hire;
+    public string? Notes { get; set; }
+    public DateTime CreatedAt { get; set; } = VnTime.Now;
+    public Candidate? Candidate { get; set; }
+}
+
+/// <summary>Checklist Tiếp nhận (Onboarding) / Bàn giao nghỉ việc (Offboarding).</summary>
+public class EmployeeChecklist : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public int EmployeeId { get; set; }
+    public ChecklistFlowType FlowType { get; set; } = ChecklistFlowType.Onboarding;
+    public string Title { get; set; } = "";
+    public DateTime TargetDate { get; set; } = VnTime.Today.AddDays(14);
+    public ChecklistStatus Status { get; set; } = ChecklistStatus.InProgress;
+    public string? Notes { get; set; }
+    public DateTime? CompletedAt { get; set; }
+    public DateTime CreatedAt { get; set; } = VnTime.Now;
+    public Employee? Employee { get; set; }
+    public List<EmployeeChecklistItem> Items { get; set; } = [];
+}
+
+public class EmployeeChecklistItem : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public int ChecklistId { get; set; }
+    public string Category { get; set; } = "HR"; // IT | HR | Facility | Finance | Training
+    public string Title { get; set; } = "";
+    public string AssigneeRole { get; set; } = "HR";
+    public DateTime? DueDate { get; set; }
+    public bool IsCompleted { get; set; }
+    public string? CompletedBy { get; set; }
+    public DateTime? CompletedAt { get; set; }
+    public int SortOrder { get; set; }
+    public EmployeeChecklist Checklist { get; set; } = null!;
+}
+
+/// <summary>Chu kỳ đánh giá hiệu suất OKR / KPI.</summary>
+public class PerformanceCycle : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string PeriodType { get; set; } = "Quarterly"; // Quarterly | SemiAnnual | Annual
+    public DateTime StartDate { get; set; } = VnTime.Today;
+    public DateTime EndDate { get; set; } = VnTime.Today.AddMonths(3);
+    public PerformanceCycleStatus Status { get; set; } = PerformanceCycleStatus.Active;
+    public DateTime CreatedAt { get; set; } = VnTime.Now;
+}
+
+/// <summary>Phiếu đánh giá OKR / KPI từng nhân viên.</summary>
+public class PerformanceReview : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public int CycleId { get; set; }
+    public int EmployeeId { get; set; }
+    public string ReviewerName { get; set; } = "";
+    public string ObjectiveTitle { get; set; } = "";
+    public string KeyResultsText { get; set; } = "";
+    public decimal WeightPct { get; set; } = 100m;
+    public decimal SelfScore { get; set; }
+    public decimal ManagerScore { get; set; }
+    public decimal FinalScore { get; set; }
+    public string RatingGrade { get; set; } = "A"; // S | A | B | C | D
+    public PerformanceReviewStatus Status { get; set; } = PerformanceReviewStatus.Draft;
+    public string? Feedback { get; set; }
+    public DateTime CreatedAt { get; set; } = VnTime.Now;
+    public DateTime UpdatedAt { get; set; } = VnTime.Now;
+    public PerformanceCycle? Cycle { get; set; }
+    public Employee? Employee { get; set; }
+}
+
+/// <summary>Tham số pháp quy BHXH & Thuế TNCN VN 2024–2026.</summary>
+public class StatutoryPolicyConfig : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string PolicyName { get; set; } = "Chính sách BHXH 41/2024 & Thuế TNCN VN 2026";
+    public DateTime EffectiveFrom { get; set; } = new(2024, 7, 1);
+    public decimal ReferenceBaseAmount { get; set; } = 2_340_000m;
+    public int BhxhCapMultiplier { get; set; } = 20;
+    public decimal MinWageRegion1 { get; set; } = 4_960_000m;
+    public decimal MinWageRegion2 { get; set; } = 4_410_000m;
+    public decimal MinWageRegion3 { get; set; } = 3_860_000m;
+    public decimal MinWageRegion4 { get; set; } = 3_450_000m;
+    public decimal PersonalDeduction { get; set; } = 11_000_000m;
+    public decimal DependentDeduction { get; set; } = 4_400_000m;
+    public decimal MealTaxExemptLimit { get; set; } = 730_000m;
+    public bool IsActive { get; set; } = true;
+}
+
+/// <summary>Nhật ký kiểm toán nhạy cảm HR & Lương.</summary>
+public class AuditLog : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Actor { get; set; } = "HR Admin";
+    public string Action { get; set; } = "";
+    public string EntityName { get; set; } = "";
+    public string EntityId { get; set; } = "";
+    public string Summary { get; set; } = "";
+    public DateTime CreatedAt { get; set; } = VnTime.Now;
 }

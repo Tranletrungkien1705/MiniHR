@@ -429,3 +429,95 @@ export function OrgsPage({ onOrgSwitched }) {
     </>
   )
 }
+
+export function StatutoryPoliciesPage() {
+  const [rows, setRows] = useState([])
+  const [editing, setEditing] = useState(null)
+  const [msg, setMsg] = useState(null)
+
+  const load = () => api.statutoryPolicies().then(r => setRows(r.data || [])).catch(e => setMsg({ ok: false, text: e.message }))
+  useEffect(() => { load() }, [])
+
+  const save = async () => {
+    try {
+      await api.saveStatutoryPolicy({
+        ...editing,
+        referenceBaseAmount: Number(editing.referenceBaseAmount),
+        bhxhCapMultiplier: Number(editing.bhxhCapMultiplier),
+        minWageRegion1: Number(editing.minWageRegion1),
+        minWageRegion2: Number(editing.minWageRegion2),
+        minWageRegion3: Number(editing.minWageRegion3),
+        minWageRegion4: Number(editing.minWageRegion4),
+        personalDeduction: Number(editing.personalDeduction),
+        dependentDeduction: Number(editing.dependentDeduction),
+        mealTaxExemptLimit: Number(editing.mealTaxExemptLimit)
+      })
+      setEditing(null)
+      setMsg({ ok: true, text: 'Đã lưu tham số BHXH & Thuế TNCN.' })
+      load()
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  return (
+    <>
+      <div className="toolbar">
+        <div>
+          <h1>Tham số Pháp quy BHXH 41/2024 &amp; Thuế TNCN VN 2026</h1>
+          <div className="muted">Cấu hình mức tham chiếu 2.340.000đ, trần BHXH 20×, Lương tối thiểu Vùng I–IV (NĐ 74/2024) và giảm trừ gia cảnh.</div>
+        </div>
+        <div className="sp" />
+        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
+        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
+        <button type="button" className="btn sm" onClick={() => setEditing({
+          id: 0, policyName: 'Chính sách BHXH & TNCN mới', effectiveFrom: '2026-01-01',
+          referenceBaseAmount: 2340000, bhxhCapMultiplier: 20,
+          minWageRegion1: 4960000, minWageRegion2: 4410000, minWageRegion3: 3860000, minWageRegion4: 3450000,
+          personalDeduction: 11000000, dependentDeduction: 4400000, mealTaxExemptLimit: 730000, isActive: true
+        })}>+ Thêm phiên bản</button>
+      </div>
+      <Flash msg={msg} onClose={() => setMsg(null)} />
+      <div className="card" style={{ padding: 0 }}>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Tên chính sách</th><th>Hiệu lực từ</th><th className="right">Mức tham chiếu / Trần BHXH</th>
+                <th className="right">LTT Vùng I / IV</th><th className="right">Giảm trừ BT / NPT</th><th>Trạng thái</th><th className="right">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(r => (
+                <tr key={r.id}>
+                  <td><b>{r.policyName}</b></td>
+                  <td className="mono">{fmtDate(r.effectiveFrom)}</td>
+                  <td className="right tnum">{fmtMoney(r.referenceBaseAmount)} (Trần {fmtMoney(r.referenceBaseAmount * r.bhxhCapMultiplier)})</td>
+                  <td className="right tnum">{fmtMoney(r.minWageRegion1)} / {fmtMoney(r.minWageRegion4)}</td>
+                  <td className="right tnum">{fmtMoney(r.personalDeduction)} / {fmtMoney(r.dependentDeduction)}</td>
+                  <td><Badge text={r.isActive ? 'Đang áp dụng' : 'Lưu trữ'} css={r.isActive ? 'success' : 'secondary'} /></td>
+                  <td className="right"><button type="button" className="btn xs ghost" onClick={() => setEditing({ ...r, effectiveFrom: String(r.effectiveFrom).slice(0, 10) })}>Sửa</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {editing && (
+        <Modal wide title="Cấu hình Tham số Bảo hiểm & Thuế TNCN" onClose={() => setEditing(null)}
+          footer={<><button type="button" className="btn gray sm" onClick={() => setEditing(null)}>Hủy</button><button type="button" className="btn sm" onClick={save}>Lưu cấu hình</button></>}>
+          <div className="form-grid">
+            <Field label="Tên chính sách *"><input value={editing.policyName} onChange={e => setEditing({ ...editing, policyName: e.target.value })} /></Field>
+            <Field label="Ngày hiệu lực"><input type="date" value={editing.effectiveFrom} onChange={e => setEditing({ ...editing, effectiveFrom: e.target.value })} /></Field>
+            <Field label="Mức tham chiếu (VNĐ)"><input type="number" value={editing.referenceBaseAmount} onChange={e => setEditing({ ...editing, referenceBaseAmount: e.target.value })} /></Field>
+            <Field label="Hệ số trần BHXH (×)"><input type="number" value={editing.bhxhCapMultiplier} onChange={e => setEditing({ ...editing, bhxhCapMultiplier: e.target.value })} /></Field>
+            <Field label="LTT Vùng I"><input type="number" value={editing.minWageRegion1} onChange={e => setEditing({ ...editing, minWageRegion1: e.target.value })} /></Field>
+            <Field label="LTT Vùng II"><input type="number" value={editing.minWageRegion2} onChange={e => setEditing({ ...editing, minWageRegion2: e.target.value })} /></Field>
+            <Field label="LTT Vùng III"><input type="number" value={editing.minWageRegion3} onChange={e => setEditing({ ...editing, minWageRegion3: e.target.value })} /></Field>
+            <Field label="LTT Vùng IV"><input type="number" value={editing.minWageRegion4} onChange={e => setEditing({ ...editing, minWageRegion4: e.target.value })} /></Field>
+            <Field label="Giảm trừ bản thân"><input type="number" value={editing.personalDeduction} onChange={e => setEditing({ ...editing, personalDeduction: e.target.value })} /></Field>
+            <Field label="Giảm trừ NPT"><input type="number" value={editing.dependentDeduction} onChange={e => setEditing({ ...editing, dependentDeduction: e.target.value })} /></Field>
+          </div>
+        </Modal>
+      )}
+    </>
+  )
+}

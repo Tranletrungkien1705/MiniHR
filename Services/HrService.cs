@@ -115,7 +115,67 @@ public interface IHrService
     Task<(bool ok, string msg)> CheckOutAsync(int employeeId);
     Task<(int present, int late, int absent)> AttendanceSummaryAsync(string period);
     Task<PayrollCostReportDto> GetPayrollCostReportAsync(string? period = null);
+
+    // Wave 2-3: Shifts, Schedules, OT Calculator
+    Task<List<WorkShift>> WorkShiftsAsync();
+    Task<WorkShift> SaveWorkShiftAsync(WorkShift s);
+    Task<(bool ok, string msg)> DeleteWorkShiftAsync(int id);
+    Task<List<ShiftSchedule>> ShiftSchedulesAsync(string? period = null, int? deptId = null);
+    Task<int> BulkAssignShiftAsync(int shiftId, List<int> employeeIds, DateTime fromDate, DateTime toDate);
+    OtCalcResultDto CalculateOvertimePay(decimal baseSalary, decimal standardDays, decimal ot150, decimal ot200, decimal ot300, decimal nightHours);
+
+    // Wave 2-3: ATS Recruitment Pipeline
+    Task<List<JobRequisition>> RequisitionsAsync(RequisitionStatus? status = null, string? q = null);
+    Task<JobRequisition> SaveRequisitionAsync(JobRequisition req);
+    Task<List<Candidate>> CandidatesAsync(int? requisitionId = null, CandidateStage? stage = null, string? q = null);
+    Task<Candidate> CreateCandidateAsync(Candidate c);
+    Task<(bool ok, string msg, Candidate? candidate, int? createdEmployeeId)> AdvanceCandidateStageAsync(int candidateId, CandidateStage stage, decimal? offeredSalary, DateTime? offerValidUntil, string? note, bool convertToEmployee = false);
+    Task<List<InterviewScorecard>> ScorecardsAsync(int? candidateId = null);
+    Task<InterviewScorecard> CreateScorecardAsync(InterviewScorecard s);
+
+    // Wave 2-3: Employee Onboarding / Offboarding Checklists
+    Task<List<EmployeeChecklist>> ChecklistsAsync(ChecklistFlowType? flowType = null, ChecklistStatus? status = null, string? q = null);
+    Task<EmployeeChecklist> CreateChecklistAsync(int employeeId, ChecklistFlowType flowType, string? title, DateTime? targetDate, string? notes);
+    Task<(bool ok, string msg, EmployeeChecklistItem? item)> AddChecklistItemAsync(int checklistId, string category, string title, string assigneeRole);
+    Task<(bool ok, string msg, EmployeeChecklist? checklist)> ToggleChecklistItemAsync(int itemId, string? actor = null);
+    Task<(bool ok, string msg)> DeleteChecklistAsync(int id);
+
+    // Wave 2-3: OKR / KPI Performance Review Cycles
+    Task<List<PerformanceCycle>> PerformanceCyclesAsync();
+    Task<PerformanceCycle> SavePerformanceCycleAsync(PerformanceCycle c);
+    Task<List<PerformanceReview>> PerformanceReviewsAsync(int? cycleId = null, int? employeeId = null, PerformanceReviewStatus? status = null, string? q = null);
+    Task<PerformanceReview> SavePerformanceReviewAsync(PerformanceReview r);
+    Task<(bool ok, string msg, PerformanceReview? review)> AdvancePerformanceReviewAsync(int id, decimal? selfScore, decimal? managerScore, string? feedback, PerformanceReviewStatus? targetStatus = null);
+
+    // Wave 2-3: Statutory Policy & BHXH D02-LT + PIT TNCN Tax Summary BI & Audit Logs
+    Task<List<StatutoryPolicyConfig>> StatutoryPoliciesAsync();
+    Task<StatutoryPolicyConfig> SaveStatutoryPolicyAsync(StatutoryPolicyConfig cfg);
+    Task<BhxhPitSummaryDto> GetBhxhPitSummaryAsync(string? period = null);
+    Task<List<AuditLog>> AuditLogsAsync(int take = 100);
 }
+
+public record OtCalcResultDto(
+    decimal HourlyRate, decimal Ot150Pay, decimal Ot200Pay, decimal Ot300Pay, decimal NightShiftBonus,
+    decimal TotalOtPay, decimal ExemptOtAmount, decimal TaxableOtAmount, decimal TotalHours
+);
+
+public record BhxhPitLineDto(
+    int EmployeeId, string EmployeeCode, string FullName, string DeptName, string SocialInsNo, string TaxCode,
+    int WageRegion, int DependentsCount, bool InsEligible, string ChangeType,
+    decimal BhxhBhytBase, decimal BhtnBase, decimal BhxhEmp, decimal BhytEmp, decimal BhtnEmp,
+    decimal BhxhEr, decimal BhytEr, decimal BhtnEr, decimal TradeUnionEr,
+    decimal GrossPay, decimal ExemptIncome, decimal FamilyDeduction, decimal AssessableIncome, decimal PitTax, string PitBracketLabel
+);
+
+public record PitBracketSummaryDto(int Bracket, string Label, int EmployeeCount, decimal TotalAssessable, decimal TotalTax);
+
+public record BhxhPitSummaryDto(
+    string Period, bool Closed, int EligibleCount, int ExemptCount,
+    decimal TotalBhxhBase, decimal TotalBhtnBase, decimal TotalEmpIns, decimal TotalErIns, decimal TotalTradeUnion,
+    decimal TotalAssessableIncome, decimal TotalPitTax,
+    List<PitBracketSummaryDto> BracketDistribution,
+    List<BhxhPitLineDto> Lines
+);
 
 public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
 {
@@ -987,17 +1047,37 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
         var a = await db.Attendances.FirstOrDefaultAsync(x => x.EmployeeId == employeeId && x.WorkDate == today);
         if (a != null && a.CheckIn != null) return (false, $"{e.FullName} đã chấm vào lúc {a.CheckIn:HH:mm}.");
 
+        var sched = await db.ShiftSchedules.Include(s => s.Shift)
+            .FirstOrDefaultAsync(s => s.EmployeeId == employeeId && s.WorkDate == today);
+        var shift = sched?.Shift ?? await db.WorkShifts.FirstOrDefaultAsync(s => s.IsActive);
+
+        var startTs = new TimeSpan(8, 0, 0);
+        int graceMin = 30;
+        if (shift != null && TimeSpan.TryParse(shift.StartTime, out var parsedStart))
+        {
+            startTs = parsedStart;
+            graceMin = Math.Max(0, shift.GraceLateMinutes);
+        }
+
         var now = VnTime.Now;
-        var late = now.TimeOfDay > new TimeSpan(8, 30, 0);
+        var cutoff = startTs.Add(TimeSpan.FromMinutes(graceMin));
+        int lateMinutes = now.TimeOfDay > cutoff ? (int)Math.Round((now.TimeOfDay - cutoff).TotalMinutes) : 0;
+        bool late = lateMinutes > 0;
         if (a == null)
         {
-            a = new Attendance { EmployeeId = employeeId, EmployeeName = e.FullName, WorkDate = today };
+            a = new Attendance { EmployeeId = employeeId, EmployeeName = e.FullName, WorkDate = today, ShiftId = shift?.Id };
             db.Attendances.Add(a);
         }
+        else if (a.ShiftId == null && shift != null)
+        {
+            a.ShiftId = shift.Id;
+        }
         a.CheckIn = now;
+        a.LateMinutes = lateMinutes;
         a.Status = late ? AttendanceStatus.Late : AttendanceStatus.Present;
         await db.SaveChangesAsync();
-        return (true, $"{e.FullName} chấm vào {now:HH:mm}" + (late ? " (đi muộn)" : "") + ".");
+        string shiftLabel = shift != null ? $" [{shift.Code}]" : "";
+        return (true, $"{e.FullName} chấm vào {now:HH:mm}{shiftLabel}" + (late ? $" (muộn {lateMinutes}p)" : "") + ".");
     }
 
     public async Task<(bool ok, string msg)> CheckOutAsync(int employeeId)
@@ -1005,7 +1085,16 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
         var today = VnTime.Today;
         var a = await db.Attendances.FirstOrDefaultAsync(x => x.EmployeeId == employeeId && x.WorkDate == today);
         if (a?.CheckIn == null) return (false, "Chưa chấm vào.");
-        a.CheckOut = VnTime.Now;
+        var now = VnTime.Now;
+        a.CheckOut = now;
+        if (a.ShiftId.HasValue)
+        {
+            var shift = await db.WorkShifts.FirstOrDefaultAsync(s => s.Id == a.ShiftId.Value);
+            if (shift != null && !shift.IsOvernight && TimeSpan.TryParse(shift.EndTime, out var endTs))
+            {
+                a.EarlyMinutes = now.TimeOfDay < endTs ? (int)Math.Round((endTs - now.TimeOfDay).TotalMinutes) : 0;
+            }
+        }
         await db.SaveChangesAsync();
         return (true, $"Chấm ra {a.CheckOut:HH:mm} — {a.WorkHours}h.");
     }
@@ -1206,5 +1295,616 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
         int n = existing.Count + 1;
         while (existing.Contains($"NV{n:D4}", StringComparer.OrdinalIgnoreCase)) n++;
         return $"NV{n:D4}";
+    }
+
+    // ── Wave 2-3: WorkShifts, ShiftSchedules & OT Calculator ──
+    public Task<List<WorkShift>> WorkShiftsAsync() =>
+        db.WorkShifts.OrderBy(s => s.Code).ToListAsync();
+
+    public async Task<WorkShift> SaveWorkShiftAsync(WorkShift s)
+    {
+        if (string.IsNullOrWhiteSpace(s.Name)) throw new InvalidOperationException("Cần nhập tên ca làm việc.");
+        if (s.Id == 0)
+        {
+            s.Code = string.IsNullOrWhiteSpace(s.Code) ? $"CA-{await db.WorkShifts.CountAsync() + 1:D2}" : s.Code.Trim().ToUpperInvariant();
+            s.Name = s.Name.Trim();
+            db.WorkShifts.Add(s);
+            await db.SaveChangesAsync();
+            return s;
+        }
+        var ex = await db.WorkShifts.FirstOrDefaultAsync(x => x.Id == s.Id) ?? throw new InvalidOperationException("Không tìm thấy ca làm việc.");
+        ex.Code = string.IsNullOrWhiteSpace(s.Code) ? ex.Code : s.Code.Trim().ToUpperInvariant();
+        ex.Name = s.Name.Trim();
+        ex.StartTime = s.StartTime;
+        ex.EndTime = s.EndTime;
+        ex.BreakMinutes = Math.Max(0, s.BreakMinutes);
+        ex.StandardHours = s.StandardHours > 0 ? s.StandardHours : 8.0m;
+        ex.GraceLateMinutes = Math.Max(0, s.GraceLateMinutes);
+        ex.IsOvernight = s.IsOvernight;
+        ex.IsActive = s.IsActive;
+        await db.SaveChangesAsync();
+        return ex;
+    }
+
+    public async Task<(bool ok, string msg)> DeleteWorkShiftAsync(int id)
+    {
+        var ex = await db.WorkShifts.FirstOrDefaultAsync(x => x.Id == id);
+        if (ex == null) return (false, "Không tìm thấy ca.");
+        var scheds = await db.ShiftSchedules.Where(s => s.ShiftId == id).ToListAsync();
+        db.ShiftSchedules.RemoveRange(scheds);
+        db.WorkShifts.Remove(ex);
+        await db.SaveChangesAsync();
+        return (true, $"Đã xóa ca {ex.Code}.");
+    }
+
+    public async Task<List<ShiftSchedule>> ShiftSchedulesAsync(string? period = null, int? deptId = null)
+    {
+        var q = db.ShiftSchedules.Include(s => s.Employee).ThenInclude(e => e!.Department).Include(s => s.Shift).AsQueryable();
+        if (!string.IsNullOrWhiteSpace(period) && DateTime.TryParseExact(period + "-01", "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var mStart))
+            q = q.Where(s => s.WorkDate >= mStart && s.WorkDate < mStart.AddMonths(1));
+        if (deptId.HasValue)
+            q = q.Where(s => s.Employee != null && s.Employee.DepartmentId == deptId.Value);
+        return await q.OrderByDescending(s => s.WorkDate).ThenBy(s => s.EmployeeId).Take(300).ToListAsync();
+    }
+
+    public async Task<int> BulkAssignShiftAsync(int shiftId, List<int> employeeIds, DateTime fromDate, DateTime toDate)
+    {
+        var shift = await db.WorkShifts.FirstOrDefaultAsync(s => s.Id == shiftId)
+            ?? throw new InvalidOperationException("Không tìm thấy ca làm việc.");
+        var f = fromDate.Date;
+        var t = toDate.Date < f ? f : toDate.Date;
+        if ((t - f).TotalDays > 31) t = f.AddDays(31);
+        int count = 0;
+        var existing = await db.ShiftSchedules
+            .Where(s => employeeIds.Contains(s.EmployeeId) && s.WorkDate >= f && s.WorkDate <= t)
+            .ToListAsync();
+        var map = existing.ToDictionary(x => (x.EmployeeId, x.WorkDate.Date));
+
+        foreach (var empId in employeeIds.Distinct())
+        {
+            for (var d = f; d <= t; d = d.AddDays(1))
+            {
+                bool dayOff = d.DayOfWeek == DayOfWeek.Sunday;
+                if (map.TryGetValue((empId, d), out var ex))
+                {
+                    ex.ShiftId = shift.Id;
+                    ex.IsDayOff = dayOff;
+                }
+                else
+                {
+                    db.ShiftSchedules.Add(new ShiftSchedule
+                    {
+                        OrgId = tenant.OrgId,
+                        EmployeeId = empId,
+                        ShiftId = shift.Id,
+                        WorkDate = d,
+                        IsDayOff = dayOff
+                    });
+                }
+                count++;
+            }
+        }
+        await db.SaveChangesAsync();
+        return count;
+    }
+
+    public OtCalcResultDto CalculateOvertimePay(decimal baseSalary, decimal standardDays, decimal ot150, decimal ot200, decimal ot300, decimal nightHours)
+    {
+        decimal std = standardDays > 0 ? standardDays : 26m;
+        decimal hourly = Math.Max(0m, baseSalary) / (std * 8m);
+        decimal h150 = Math.Max(0m, ot150);
+        decimal h200 = Math.Max(0m, ot200);
+        decimal h300 = Math.Max(0m, ot300);
+        decimal hNight = Math.Max(0m, nightHours);
+
+        decimal p150 = Math.Round(h150 * 1.5m * hourly, 0);
+        decimal p200 = Math.Round(h200 * 2.0m * hourly, 0);
+        decimal p300 = Math.Round(h300 * 3.0m * hourly, 0);
+        decimal pNight = Math.Round(hNight * 0.3m * hourly, 0);
+        decimal total = p150 + p200 + p300 + pNight;
+        decimal exempt = Math.Round((h150 * 0.5m + h200 * 1.0m + h300 * 2.0m) * hourly + pNight, 0);
+        decimal taxable = Math.Max(0m, total - exempt);
+        return new OtCalcResultDto(Math.Round(hourly, 2), p150, p200, p300, pNight, total, exempt, taxable, h150 + h200 + h300);
+    }
+
+    // ── Wave 2-3: ATS Recruitment Pipeline ──
+    public async Task<List<JobRequisition>> RequisitionsAsync(RequisitionStatus? status = null, string? q = null)
+    {
+        var query = db.JobRequisitions.Include(r => r.Department).AsQueryable();
+        if (status.HasValue) query = query.Where(r => r.Status == status.Value);
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var pat = $"%{q.Trim()}%";
+            query = query.Where(r => EF.Functions.Like(r.Code, pat) || EF.Functions.Like(r.Title, pat));
+        }
+        return await query.OrderByDescending(r => r.CreatedAt).ToListAsync();
+    }
+
+    public async Task<JobRequisition> SaveRequisitionAsync(JobRequisition req)
+    {
+        if (string.IsNullOrWhiteSpace(req.Title)) throw new InvalidOperationException("Cần nhập chức danh tuyển dụng.");
+        if (req.Id == 0)
+        {
+            if (string.IsNullOrWhiteSpace(req.Code))
+            {
+                int n = await db.JobRequisitions.IgnoreQueryFilters().CountAsync() + 1;
+                req.Code = $"REQ-2026-{n:D2}";
+            }
+            else req.Code = req.Code.Trim().ToUpperInvariant();
+            req.CreatedAt = VnTime.Now;
+            db.JobRequisitions.Add(req);
+            await db.SaveChangesAsync();
+            return req;
+        }
+        var ex = await db.JobRequisitions.FirstOrDefaultAsync(r => r.Id == req.Id) ?? throw new InvalidOperationException("Không tìm thấy yêu cầu tuyển dụng.");
+        ex.Title = req.Title.Trim();
+        ex.DepartmentId = req.DepartmentId;
+        ex.HeadcountTarget = Math.Max(1, req.HeadcountTarget);
+        ex.SalaryMin = req.SalaryMin;
+        ex.SalaryMax = req.SalaryMax;
+        ex.EmploymentType = req.EmploymentType;
+        ex.Priority = req.Priority;
+        ex.TargetDate = req.TargetDate;
+        ex.Status = req.Status;
+        ex.HiringManagerName = req.HiringManagerName;
+        ex.Description = req.Description;
+        await db.SaveChangesAsync();
+        return ex;
+    }
+
+    public async Task<List<Candidate>> CandidatesAsync(int? requisitionId = null, CandidateStage? stage = null, string? q = null)
+    {
+        var query = db.Candidates.Include(c => c.Requisition).ThenInclude(r => r!.Department).AsQueryable();
+        if (requisitionId.HasValue) query = query.Where(c => c.RequisitionId == requisitionId.Value);
+        if (stage.HasValue) query = query.Where(c => c.Stage == stage.Value);
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var pat = $"%{q.Trim()}%";
+            query = query.Where(c => EF.Functions.Like(c.FullName, pat) || EF.Functions.Like(c.Code, pat) || (c.Email != null && EF.Functions.Like(c.Email, pat)));
+        }
+        return await query.OrderByDescending(c => c.CreatedAt).ToListAsync();
+    }
+
+    public async Task<Candidate> CreateCandidateAsync(Candidate c)
+    {
+        if (string.IsNullOrWhiteSpace(c.FullName)) throw new InvalidOperationException("Cần nhập họ tên ứng viên.");
+        if (!await db.JobRequisitions.AnyAsync(r => r.Id == c.RequisitionId))
+            throw new InvalidOperationException("Vị trí tuyển dụng không tồn tại.");
+        if (string.IsNullOrWhiteSpace(c.Code))
+        {
+            var existing = await db.Candidates.IgnoreQueryFilters().Where(x => x.OrgId == tenant.OrgId).Select(x => x.Code).ToListAsync();
+            int n = existing.Count + 1;
+            while (existing.Contains($"UV-{n:D4}", StringComparer.OrdinalIgnoreCase)) n++;
+            c.Code = $"UV-{n:D4}";
+        }
+        c.CreatedAt = VnTime.Now;
+        db.Candidates.Add(c);
+        await db.SaveChangesAsync();
+        return c;
+    }
+
+    public async Task<(bool ok, string msg, Candidate? candidate, int? createdEmployeeId)> AdvanceCandidateStageAsync(
+        int candidateId, CandidateStage stage, decimal? offeredSalary, DateTime? offerValidUntil, string? note, bool convertToEmployee = false)
+    {
+        var c = await db.Candidates.Include(x => x.Requisition).FirstOrDefaultAsync(x => x.Id == candidateId);
+        if (c == null) return (false, "Không tìm thấy ứng viên.", null, null);
+        if (stage == CandidateStage.OfferSent && (offeredSalary ?? c.OfferedSalary) <= 0m)
+            offeredSalary = c.ExpectedSalary > 0 ? c.ExpectedSalary : c.Requisition?.SalaryMin ?? 15_000_000m;
+
+        c.Stage = stage;
+        if (offeredSalary.HasValue && offeredSalary.Value > 0m) c.OfferedSalary = offeredSalary.Value;
+        if (offerValidUntil.HasValue) c.OfferValidUntil = offerValidUntil.Value;
+        if (!string.IsNullOrWhiteSpace(note)) c.ResumeNote = note.Trim();
+        if (stage == CandidateStage.OfferSent && c.OfferValidUntil == null) c.OfferValidUntil = VnTime.Today.AddDays(7);
+
+        int? empId = c.HiredEmployeeId;
+        if (stage == CandidateStage.Hired)
+        {
+            c.OfferAcceptedAt ??= VnTime.Now;
+            if (c.Requisition != null)
+            {
+                c.Requisition.HiredCount = await db.Candidates.CountAsync(x => x.RequisitionId == c.RequisitionId && (x.Stage == CandidateStage.Hired || x.Id == c.Id));
+                if (c.Requisition.HiredCount >= c.Requisition.HeadcountTarget) c.Requisition.Status = RequisitionStatus.Closed;
+            }
+            if (convertToEmployee && !c.HiredEmployeeId.HasValue)
+            {
+                decimal sal = c.OfferedSalary > 0 ? c.OfferedSalary : (c.ExpectedSalary > 0 ? c.ExpectedSalary : 15_000_000m);
+                empId = await CreateEmployeeAsync(new Employee
+                {
+                    FullName = c.FullName,
+                    Email = c.Email,
+                    Phone = c.Phone,
+                    Position = c.Requisition?.Title ?? "Nhân viên mới",
+                    DepartmentId = c.Requisition?.DepartmentId,
+                    BaseSalary = sal,
+                    InsuranceSalary = sal,
+                    MealAllowance = 730_000m,
+                    JoinDate = VnTime.Today,
+                    Status = EmpStatus.Active
+                });
+                c.HiredEmployeeId = empId;
+                await CreateChecklistAsync(empId.Value, ChecklistFlowType.Onboarding, $"Onboarding: {c.FullName} ({c.Requisition?.Title ?? "NV mới"})", VnTime.Today.AddDays(14), "Tự động khởi tạo từ ATS khi tiếp nhận ứng viên.");
+            }
+        }
+
+        await RecordAuditAsync("CandidateStage", "Candidate", c.Code, $"{c.FullName} -> {Ui.CandStage(stage).t}");
+        await db.SaveChangesAsync();
+        return (true, $"Đã chuyển ứng viên {c.FullName} sang giai đoạn '{Ui.CandStage(stage).t}'.", c, empId);
+    }
+
+    public async Task<List<InterviewScorecard>> ScorecardsAsync(int? candidateId = null)
+    {
+        var q = db.InterviewScorecards.Include(s => s.Candidate).AsQueryable();
+        if (candidateId.HasValue) q = q.Where(s => s.CandidateId == candidateId.Value);
+        return await q.OrderByDescending(s => s.ScheduledAt).ToListAsync();
+    }
+
+    public async Task<InterviewScorecard> CreateScorecardAsync(InterviewScorecard s)
+    {
+        if (!await db.Candidates.AnyAsync(c => c.Id == s.CandidateId))
+            throw new InvalidOperationException("Không tìm thấy ứng viên.");
+        s.TechnicalScore = Math.Clamp(s.TechnicalScore, 0m, 10m);
+        s.CultureScore = Math.Clamp(s.CultureScore, 0m, 10m);
+        s.CommunicationScore = Math.Clamp(s.CommunicationScore, 0m, 10m);
+        s.OverallScore = Math.Round((s.TechnicalScore * 0.5m + s.CultureScore * 0.25m + s.CommunicationScore * 0.25m), 1);
+        s.CreatedAt = VnTime.Now;
+        db.InterviewScorecards.Add(s);
+        await db.SaveChangesAsync();
+        return s;
+    }
+
+    // ── Wave 2-3: Employee Onboarding / Offboarding Checklists ──
+    public async Task<List<EmployeeChecklist>> ChecklistsAsync(ChecklistFlowType? flowType = null, ChecklistStatus? status = null, string? q = null)
+    {
+        var query = db.EmployeeChecklists.Include(c => c.Employee).ThenInclude(e => e!.Department).Include(c => c.Items).AsQueryable();
+        if (flowType.HasValue) query = query.Where(c => c.FlowType == flowType.Value);
+        if (status.HasValue) query = query.Where(c => c.Status == status.Value);
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var pat = $"%{q.Trim()}%";
+            query = query.Where(c => EF.Functions.Like(c.Title, pat) || (c.Employee != null && (EF.Functions.Like(c.Employee.FullName, pat) || EF.Functions.Like(c.Employee.Code, pat))));
+        }
+        return await query.OrderByDescending(c => c.CreatedAt).ToListAsync();
+    }
+
+    public async Task<EmployeeChecklist> CreateChecklistAsync(int employeeId, ChecklistFlowType flowType, string? title, DateTime? targetDate, string? notes)
+    {
+        var emp = await db.Employees.FirstOrDefaultAsync(e => e.Id == employeeId && !e.IsDeleted)
+            ?? throw new InvalidOperationException("Không tìm thấy nhân viên.");
+        var cl = new EmployeeChecklist
+        {
+            OrgId = tenant.OrgId,
+            EmployeeId = emp.Id,
+            FlowType = flowType,
+            Title = string.IsNullOrWhiteSpace(title)
+                ? (flowType == ChecklistFlowType.Onboarding ? $"Onboarding — {emp.FullName}" : $"Offboarding — {emp.FullName}")
+                : title.Trim(),
+            TargetDate = targetDate ?? VnTime.Today.AddDays(14),
+            Status = ChecklistStatus.InProgress,
+            Notes = notes,
+            CreatedAt = VnTime.Now
+        };
+        var defaults = flowType == ChecklistFlowType.Onboarding
+            ? new (string Cat, string Title, string Role)[]
+            {
+                ("HR", "Ký Hợp đồng lao động & Thu thập hồ sơ CCCD/MST/BHXH", "HR"),
+                ("IT", "Cấp tài khoản Email doanh nghiệp, MiniSSO & VPN", "IT"),
+                ("Facility", "Cấp Laptop, thẻ nhân viên & chỗ ngồi làm việc", "Admin"),
+                ("Training", "Đào tạo hội nhập văn hóa, nội quy & an toàn lao động", "Manager")
+            }
+            : new (string Cat, string Title, string Role)[]
+            {
+                ("Manager", "Bàn giao công việc, tài liệu & khách hàng đang phụ trách", "Manager"),
+                ("IT", "Thu hồi tài khoản Email, VPN & khóa phiên MiniSSO", "IT"),
+                ("Facility", "Thu hồi Laptop, thẻ ra vào & tài sản cấp phát", "Admin"),
+                ("Finance", "Chốt công, phép tồn, hoàn ứng & lập quyết toán cuối kỳ", "Kế toán")
+            };
+        int order = 1;
+        foreach (var d in defaults)
+        {
+            cl.Items.Add(new EmployeeChecklistItem
+            {
+                OrgId = tenant.OrgId,
+                Category = d.Cat,
+                Title = d.Title,
+                AssigneeRole = d.Role,
+                DueDate = cl.TargetDate,
+                SortOrder = order++
+            });
+        }
+        db.EmployeeChecklists.Add(cl);
+        await db.SaveChangesAsync();
+        return cl;
+    }
+
+    public async Task<(bool ok, string msg, EmployeeChecklistItem? item)> AddChecklistItemAsync(int checklistId, string category, string title, string assigneeRole)
+    {
+        var cl = await db.EmployeeChecklists.Include(c => c.Items).FirstOrDefaultAsync(c => c.Id == checklistId);
+        if (cl == null) return (false, "Không tìm thấy checklist.", null);
+        if (string.IsNullOrWhiteSpace(title)) return (false, "Cần nhập nội dung công việc.", null);
+        var item = new EmployeeChecklistItem
+        {
+            OrgId = tenant.OrgId,
+            ChecklistId = cl.Id,
+            Category = string.IsNullOrWhiteSpace(category) ? "HR" : category.Trim(),
+            Title = title.Trim(),
+            AssigneeRole = string.IsNullOrWhiteSpace(assigneeRole) ? "HR" : assigneeRole.Trim(),
+            DueDate = cl.TargetDate,
+            SortOrder = cl.Items.Count + 1
+        };
+        db.EmployeeChecklistItems.Add(item);
+        cl.Status = ChecklistStatus.InProgress;
+        cl.CompletedAt = null;
+        await db.SaveChangesAsync();
+        return (true, "Đã thêm hạng mục checklist.", item);
+    }
+
+    public async Task<(bool ok, string msg, EmployeeChecklist? checklist)> ToggleChecklistItemAsync(int itemId, string? actor = null)
+    {
+        var item = await db.EmployeeChecklistItems.Include(i => i.Checklist).ThenInclude(c => c.Items).FirstOrDefaultAsync(i => i.Id == itemId);
+        if (item == null) return (false, "Không tìm thấy hạng mục.", null);
+        item.IsCompleted = !item.IsCompleted;
+        item.CompletedBy = item.IsCompleted ? (actor ?? "HR Admin") : null;
+        item.CompletedAt = item.IsCompleted ? VnTime.Now : null;
+
+        var cl = item.Checklist;
+        int done = cl.Items.Count(x => x.IsCompleted);
+        if (done == 0) { cl.Status = ChecklistStatus.NotStarted; cl.CompletedAt = null; }
+        else if (done >= cl.Items.Count) { cl.Status = ChecklistStatus.Completed; cl.CompletedAt = VnTime.Now; }
+        else { cl.Status = ChecklistStatus.InProgress; cl.CompletedAt = null; }
+
+        await db.SaveChangesAsync();
+        return (true, item.IsCompleted ? "Đã đánh dấu hoàn tất." : "Đã mở lại hạng mục.", cl);
+    }
+
+    public async Task<(bool ok, string msg)> DeleteChecklistAsync(int id)
+    {
+        var cl = await db.EmployeeChecklists.Include(c => c.Items).FirstOrDefaultAsync(c => c.Id == id);
+        if (cl == null) return (false, "Không tìm thấy checklist.");
+        db.EmployeeChecklistItems.RemoveRange(cl.Items);
+        db.EmployeeChecklists.Remove(cl);
+        await db.SaveChangesAsync();
+        return (true, "Đã xóa checklist.");
+    }
+
+    // ── Wave 2-3: OKR / KPI Performance Review Cycles ──
+    public Task<List<PerformanceCycle>> PerformanceCyclesAsync() =>
+        db.PerformanceCycles.OrderByDescending(c => c.StartDate).ToListAsync();
+
+    public async Task<PerformanceCycle> SavePerformanceCycleAsync(PerformanceCycle c)
+    {
+        if (string.IsNullOrWhiteSpace(c.Name)) throw new InvalidOperationException("Cần nhập tên chu kỳ đánh giá.");
+        if (c.Id == 0)
+        {
+            if (string.IsNullOrWhiteSpace(c.Code)) c.Code = $"OKR-{VnTime.Today:yyyy}-{await db.PerformanceCycles.CountAsync() + 1:D2}";
+            c.CreatedAt = VnTime.Now;
+            db.PerformanceCycles.Add(c);
+            await db.SaveChangesAsync();
+            return c;
+        }
+        var ex = await db.PerformanceCycles.FirstOrDefaultAsync(x => x.Id == c.Id) ?? throw new InvalidOperationException("Không tìm thấy chu kỳ.");
+        ex.Name = c.Name.Trim();
+        ex.PeriodType = c.PeriodType;
+        ex.StartDate = c.StartDate;
+        ex.EndDate = c.EndDate;
+        ex.Status = c.Status;
+        await db.SaveChangesAsync();
+        return ex;
+    }
+
+    public async Task<List<PerformanceReview>> PerformanceReviewsAsync(int? cycleId = null, int? employeeId = null, PerformanceReviewStatus? status = null, string? q = null)
+    {
+        var query = db.PerformanceReviews.Include(r => r.Cycle).Include(r => r.Employee).ThenInclude(e => e!.Department).AsQueryable();
+        if (cycleId.HasValue) query = query.Where(r => r.CycleId == cycleId.Value);
+        if (employeeId.HasValue) query = query.Where(r => r.EmployeeId == employeeId.Value);
+        if (status.HasValue) query = query.Where(r => r.Status == status.Value);
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var pat = $"%{q.Trim()}%";
+            query = query.Where(r => EF.Functions.Like(r.ObjectiveTitle, pat) || (r.Employee != null && (EF.Functions.Like(r.Employee.FullName, pat) || EF.Functions.Like(r.Employee.Code, pat))));
+        }
+        return await query.OrderByDescending(r => r.UpdatedAt).ToListAsync();
+    }
+
+    public static string ScoreToRatingGrade(decimal score) => score switch
+    {
+        >= 90m => "S",
+        >= 80m => "A",
+        >= 65m => "B",
+        >= 50m => "C",
+        _ => "D"
+    };
+
+    public async Task<PerformanceReview> SavePerformanceReviewAsync(PerformanceReview r)
+    {
+        if (string.IsNullOrWhiteSpace(r.ObjectiveTitle)) throw new InvalidOperationException("Cần nhập mục tiêu OKR/KPI.");
+        if (!await db.PerformanceCycles.AnyAsync(c => c.Id == r.CycleId)) throw new InvalidOperationException("Chu kỳ đánh giá không tồn tại.");
+        if (!await db.Employees.AnyAsync(e => e.Id == r.EmployeeId && !e.IsDeleted)) throw new InvalidOperationException("Nhân viên không tồn tại.");
+
+        decimal finalScore = r.ManagerScore > 0 ? Math.Round(r.ManagerScore * 0.7m + (r.SelfScore > 0 ? r.SelfScore : r.ManagerScore) * 0.3m, 1) : r.SelfScore;
+        r.FinalScore = Math.Clamp(finalScore, 0m, 100m);
+        r.RatingGrade = ScoreToRatingGrade(r.FinalScore);
+        r.UpdatedAt = VnTime.Now;
+        if (r.Id == 0)
+        {
+            r.CreatedAt = VnTime.Now;
+            db.PerformanceReviews.Add(r);
+            await db.SaveChangesAsync();
+            return r;
+        }
+        var ex = await db.PerformanceReviews.FirstOrDefaultAsync(x => x.Id == r.Id) ?? throw new InvalidOperationException("Không tìm thấy phiếu đánh giá.");
+        ex.ObjectiveTitle = r.ObjectiveTitle.Trim();
+        ex.KeyResultsText = r.KeyResultsText;
+        ex.WeightPct = r.WeightPct;
+        ex.SelfScore = r.SelfScore;
+        ex.ManagerScore = r.ManagerScore;
+        ex.FinalScore = r.FinalScore;
+        ex.RatingGrade = r.RatingGrade;
+        ex.Feedback = r.Feedback;
+        ex.UpdatedAt = VnTime.Now;
+        await db.SaveChangesAsync();
+        return ex;
+    }
+
+    public async Task<(bool ok, string msg, PerformanceReview? review)> AdvancePerformanceReviewAsync(
+        int id, decimal? selfScore, decimal? managerScore, string? feedback, PerformanceReviewStatus? targetStatus = null)
+    {
+        var r = await db.PerformanceReviews.Include(x => x.Employee).FirstOrDefaultAsync(x => x.Id == id);
+        if (r == null) return (false, "Không tìm thấy phiếu đánh giá OKR/KPI.", null);
+
+        if (selfScore.HasValue) r.SelfScore = Math.Clamp(selfScore.Value, 0m, 100m);
+        if (managerScore.HasValue) r.ManagerScore = Math.Clamp(managerScore.Value, 0m, 100m);
+        if (!string.IsNullOrWhiteSpace(feedback)) r.Feedback = feedback.Trim();
+
+        r.Status = targetStatus ?? r.Status switch
+        {
+            PerformanceReviewStatus.Draft => PerformanceReviewStatus.SelfSubmitted,
+            PerformanceReviewStatus.SelfSubmitted => PerformanceReviewStatus.ManagerReviewed,
+            PerformanceReviewStatus.ManagerReviewed => PerformanceReviewStatus.Calibrated,
+            PerformanceReviewStatus.Calibrated => PerformanceReviewStatus.Acknowledged,
+            _ => r.Status
+        };
+
+        decimal basis = r.ManagerScore > 0 ? Math.Round(r.ManagerScore * 0.7m + (r.SelfScore > 0 ? r.SelfScore : r.ManagerScore) * 0.3m, 1) : r.SelfScore;
+        r.FinalScore = Math.Clamp(basis, 0m, 100m);
+        r.RatingGrade = ScoreToRatingGrade(r.FinalScore);
+        r.UpdatedAt = VnTime.Now;
+        await RecordAuditAsync("ReviewAdvance", "PerformanceReview", r.Id.ToString(), $"{r.Employee?.Code}: {r.Status} ({r.FinalScore} điểm · Hạng {r.RatingGrade})");
+        await db.SaveChangesAsync();
+        return (true, $"Đã cập nhật trạng thái '{Ui.PerfRevSt(r.Status).t}' ({r.FinalScore}đ · Hạng {r.RatingGrade}).", r);
+    }
+
+    // ── Wave 2-3: Statutory Policies, BHXH D02-LT + PIT 05/KK-TNCN Summary BI & Audit ──
+    public Task<List<StatutoryPolicyConfig>> StatutoryPoliciesAsync() =>
+        db.StatutoryPolicyConfigs.OrderByDescending(x => x.EffectiveFrom).ToListAsync();
+
+    public async Task<StatutoryPolicyConfig> SaveStatutoryPolicyAsync(StatutoryPolicyConfig cfg)
+    {
+        if (string.IsNullOrWhiteSpace(cfg.PolicyName)) throw new InvalidOperationException("Cần nhập tên chính sách.");
+        if (cfg.Id == 0)
+        {
+            db.StatutoryPolicyConfigs.Add(cfg);
+            await db.SaveChangesAsync();
+            return cfg;
+        }
+        var ex = await db.StatutoryPolicyConfigs.FirstOrDefaultAsync(x => x.Id == cfg.Id) ?? throw new InvalidOperationException("Không tìm thấy cấu hình.");
+        ex.PolicyName = cfg.PolicyName.Trim();
+        ex.EffectiveFrom = cfg.EffectiveFrom;
+        ex.ReferenceBaseAmount = cfg.ReferenceBaseAmount;
+        ex.BhxhCapMultiplier = Math.Max(1, cfg.BhxhCapMultiplier);
+        ex.MinWageRegion1 = cfg.MinWageRegion1;
+        ex.MinWageRegion2 = cfg.MinWageRegion2;
+        ex.MinWageRegion3 = cfg.MinWageRegion3;
+        ex.MinWageRegion4 = cfg.MinWageRegion4;
+        ex.PersonalDeduction = cfg.PersonalDeduction;
+        ex.DependentDeduction = cfg.DependentDeduction;
+        ex.MealTaxExemptLimit = cfg.MealTaxExemptLimit;
+        ex.IsActive = cfg.IsActive;
+        await RecordAuditAsync("UpdatePolicy", "StatutoryPolicy", ex.Id.ToString(), ex.PolicyName);
+        await db.SaveChangesAsync();
+        return ex;
+    }
+
+    public async Task<BhxhPitSummaryDto> GetBhxhPitSummaryAsync(string? period = null)
+    {
+        var run = !string.IsNullOrWhiteSpace(period)
+            ? await db.PayrollRuns.AsNoTracking().Include(r => r.Lines).FirstOrDefaultAsync(r => r.Period == period)
+            : await db.PayrollRuns.AsNoTracking().Include(r => r.Lines).OrderByDescending(r => r.Period).FirstOrDefaultAsync();
+        string targetPeriod = run?.Period ?? (string.IsNullOrWhiteSpace(period) ? VnTime.CurrentPeriod : period);
+
+        var emps = await db.Employees.AsNoTracking().Include(e => e.Department).Where(e => !e.IsDeleted).ToListAsync();
+        var empMap = emps.ToDictionary(e => e.Id);
+
+        PayrollRun? prevRun = null;
+        if (DateTime.TryParseExact(targetPeriod + "-01", "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var pDate))
+        {
+            var prevPeriod = pDate.AddMonths(-1).ToString("yyyy-MM");
+            prevRun = await db.PayrollRuns.AsNoTracking().Include(r => r.Lines).FirstOrDefaultAsync(r => r.Period == prevPeriod);
+        }
+        var prevMap = prevRun?.Lines.ToDictionary(l => l.EmployeeId) ?? new Dictionary<int, PayrollLine>();
+
+        var lines = new List<BhxhPitLineDto>();
+        var bracketSpecs = new (int Level, string Label, decimal From, decimal? To)[]
+        {
+            (0, "Miễn thuế (≤ 0đ)", -1m, 0m),
+            (1, "Bậc 1 (5% · ≤ 5M)", 0m, 5_000_000m),
+            (2, "Bậc 2 (10% · 5–10M)", 5_000_000m, 10_000_000m),
+            (3, "Bậc 3 (15% · 10–18M)", 10_000_000m, 18_000_000m),
+            (4, "Bậc 4 (20% · 18–32M)", 18_000_000m, 32_000_000m),
+            (5, "Bậc 5 (25% · 32–52M)", 32_000_000m, 52_000_000m),
+            (6, "Bậc 6 (30% · 52–80M)", 52_000_000m, 80_000_000m),
+            (7, "Bậc 7 (35% · > 80M)", 80_000_000m, null)
+        };
+        var bCounts = bracketSpecs.ToDictionary(x => x.Level, _ => (Cnt: 0, Assessable: 0m, Tax: 0m));
+
+        if (run != null)
+        {
+            foreach (var l in run.Lines.OrderBy(x => x.EmployeeName))
+            {
+                empMap.TryGetValue(l.EmployeeId, out var emp);
+                prevMap.TryGetValue(l.EmployeeId, out var prev);
+                string changeType = !l.InsEligible ? "Tạm giảm BHXH (≥14d)"
+                    : prev == null ? "Tăng mới D02-LT"
+                    : prev.BhxhBhytBase != l.BhxhBhytBase ? "Điều chỉnh mức đóng"
+                    : "Đóng ổn định";
+
+                int bLevel = 0;
+                string bLabel = "Miễn thuế (0%)";
+                if (l.AssessableIncome > 0m)
+                {
+                    foreach (var bs in bracketSpecs.Where(x => x.Level > 0))
+                    {
+                        if (l.AssessableIncome > bs.From && (!bs.To.HasValue || l.AssessableIncome <= bs.To.Value))
+                        {
+                            bLevel = bs.Level;
+                            bLabel = bs.Label;
+                            break;
+                        }
+                    }
+                }
+                var curB = bCounts[bLevel];
+                bCounts[bLevel] = (curB.Cnt + 1, curB.Assessable + l.AssessableIncome, curB.Tax + l.PitTax);
+
+                decimal gross = l.GrossPay > 0 ? l.GrossPay : l.BaseSalary + l.Allowance;
+                decimal exempt = l.ExemptAllowances + l.ExemptOtAmount;
+                decimal fam = l.PersonalDeduction + l.DependentDeduction;
+                lines.Add(new BhxhPitLineDto(
+                    l.EmployeeId, emp?.Code ?? $"NV{l.EmployeeId:D4}", l.EmployeeName, emp?.Department?.Name ?? "—",
+                    emp?.SocialInsNo ?? "—", emp?.TaxCode ?? "—", l.WageRegion, l.DependentsCount,
+                    l.InsEligible, changeType, l.BhxhBhytBase, l.BhtnBase,
+                    l.BhxhEmp, l.BhytEmp, l.BhtnEmp, l.BhxhEr, l.BhytEr, l.BhtnEr, l.TradeUnionEr,
+                    gross, exempt, fam, l.AssessableIncome, l.PitTax, bLabel));
+            }
+        }
+
+        var dist = bracketSpecs.Select(bs => new PitBracketSummaryDto(bs.Level, bs.Label, bCounts[bs.Level].Cnt, bCounts[bs.Level].Assessable, bCounts[bs.Level].Tax)).ToList();
+        decimal empIns = lines.Sum(x => x.BhxhEmp + x.BhytEmp + x.BhtnEmp);
+        decimal erIns = lines.Sum(x => x.BhxhEr + x.BhytEr + x.BhtnEr);
+        decimal union = lines.Sum(x => x.TradeUnionEr);
+        return new BhxhPitSummaryDto(
+            targetPeriod, run?.Closed ?? false,
+            lines.Count(x => x.InsEligible), lines.Count(x => !x.InsEligible),
+            lines.Sum(x => x.BhxhBhytBase), lines.Sum(x => x.BhtnBase),
+            empIns, erIns, union,
+            lines.Sum(x => x.AssessableIncome), lines.Sum(x => x.PitTax),
+            dist, lines);
+    }
+
+    public Task<List<AuditLog>> AuditLogsAsync(int take = 100) =>
+        db.AuditLogs.OrderByDescending(a => a.CreatedAt).Take(Math.Clamp(take, 10, 500)).ToListAsync();
+
+    private Task RecordAuditAsync(string action, string entityName, string entityId, string summary, string actor = "HR Admin")
+    {
+        db.AuditLogs.Add(new AuditLog
+        {
+            OrgId = tenant.OrgId,
+            Actor = actor,
+            Action = action,
+            EntityName = entityName,
+            EntityId = entityId,
+            Summary = summary,
+            CreatedAt = VnTime.Now
+        });
+        return Task.CompletedTask;
     }
 }

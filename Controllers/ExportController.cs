@@ -23,11 +23,34 @@ public class ExportController(IHrExportService exportSvc) : ControllerBase
     }
 
     [HttpGet("employees/{id:int}/payslip.pdf")]
-    public async Task<IActionResult> ExportEmployeePayslip(int id)
+    public async Task<IActionResult> ExportEmployeePayslip(int id, [FromQuery] string? period = null)
     {
-        var bytes = await exportSvc.ExportEmployeePayslipPdfAsync(id);
+        var bytes = await exportSvc.ExportEmployeePayslipPdfAsync(id, period);
         if (bytes == null) return NotFound(new { error = "Không tìm thấy nhân viên." });
-        return File(bytes, "application/pdf", $"PhieuLuong-NV{id}-{VnTime.Today:yyyyMM}.pdf");
+        return File(bytes, "application/pdf", $"PhieuLuong-NV{id}-{period ?? VnTime.Today.ToString("yyyyMM")}.pdf");
+    }
+
+    [HttpGet("candidates/{id:int}/offer.pdf")]
+    public async Task<IActionResult> ExportCandidateOffer(int id)
+    {
+        var bytes = await exportSvc.ExportOfferLetterPdfAsync(id);
+        if (bytes == null) return NotFound(new { error = "Không tìm thấy ứng viên." });
+        return File(bytes, "application/pdf", $"OfferLetter-UV{id}-{VnTime.Today:yyyyMMdd}.pdf");
+    }
+
+    [HttpGet("bhxh-pit.xlsx")]
+    public async Task<IActionResult> ExportComplianceExcel([FromQuery] string? period)
+    {
+        var bytes = await exportSvc.ExportComplianceSummaryExcelAsync(period);
+        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            $"MiniHR-BHXH-TNCN-{period ?? VnTime.CurrentPeriod}.xlsx");
+    }
+
+    [HttpGet("bhxh-pit.pdf")]
+    public async Task<IActionResult> ExportCompliancePdf([FromQuery] string? period)
+    {
+        var bytes = await exportSvc.ExportComplianceSummaryPdfAsync(period);
+        return File(bytes, "application/pdf", $"MiniHR-BHXH-TNCN-{period ?? VnTime.CurrentPeriod}.pdf");
     }
 
     [HttpGet("payroll-cost.xlsx")]

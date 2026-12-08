@@ -65,4 +65,54 @@ public static class Ui
         CommissionStatus.Paid => ("Đã chi trả", "primary"),
         _ => (s.ToString(), "secondary")
     };
+
+    public static (string t, string css) ReqSt(RequisitionStatus s) => s switch
+    {
+        RequisitionStatus.Draft => ("Nháp", "secondary"),
+        RequisitionStatus.Open => ("Đang tuyển", "primary"),
+        RequisitionStatus.Interviewing => ("Đang phỏng vấn", "info"),
+        RequisitionStatus.Closed => ("Đã đóng", "success"),
+        RequisitionStatus.Cancelled => ("Đã hủy", "danger"),
+        _ => (s.ToString(), "secondary")
+    };
+
+    public static (string t, string css) CandStage(CandidateStage s) => s switch
+    {
+        CandidateStage.Applied => ("Mới nộp CV", "secondary"),
+        CandidateStage.Screening => ("Sàng lọc CV", "info"),
+        CandidateStage.Interview1 => ("Phỏng vấn V1", "info"),
+        CandidateStage.TechnicalTest => ("Bài test Chuyên môn", "warning"),
+        CandidateStage.FinalInterview => ("Phỏng vấn GĐ", "warning"),
+        CandidateStage.OfferSent => ("Đã gửi Offer", "primary"),
+        CandidateStage.Hired => ("Đã nhận việc", "success"),
+        CandidateStage.Rejected => ("Không phù hợp", "danger"),
+        _ => (s.ToString(), "secondary")
+    };
+
+    public static (string t, string css) RecText(InterviewRecommendation r) => r switch
+    {
+        InterviewRecommendation.StrongHire => ("Rất nên tuyển", "success"),
+        InterviewRecommendation.Hire => ("Đề xuất tuyển", "primary"),
+        InterviewRecommendation.Hold => ("Cân nhắc thêm", "warning"),
+        InterviewRecommendation.NoHire => ("Không đạt", "danger"),
+        _ => (r.ToString(), "secondary")
+    };
+
+    public static (string t, string css) CheckSt(ChecklistStatus s) => s switch
+    {
+        ChecklistStatus.NotStarted => ("Chưa bắt đầu", "secondary"),
+        ChecklistStatus.InProgress => ("Đang thực hiện", "warning"),
+        ChecklistStatus.Completed => ("Hoàn tất", "success"),
+        _ => (s.ToString(), "secondary")
+    };
+
+    public static (string t, string css) PerfRevSt(PerformanceReviewStatus s) => s switch
+    {
+        PerformanceReviewStatus.Draft => ("Mục tiêu Nháp", "secondary"),
+        PerformanceReviewStatus.SelfSubmitted => ("NV đã tự chấm", "info"),
+        PerformanceReviewStatus.ManagerReviewed => ("QL đã đánh giá", "warning"),
+        PerformanceReviewStatus.Calibrated => ("Đã hiệu chuẩn", "primary"),
+        PerformanceReviewStatus.Acknowledged => ("NV đã xác nhận", "success"),
+        _ => (s.ToString(), "secondary")
+    };
 }

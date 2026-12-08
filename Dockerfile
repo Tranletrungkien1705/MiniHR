@@ -12,7 +12,7 @@ ENV DOTNET_hostBuilder__reloadConfigOnChange=false \
     DOTNET_PROCESSOR_COUNT=1 \
     DOTNET_TieredPGO=0 \
     DOTNET_GCServer=0 \
-    DOTNET_GCHeapHardLimit=0x16000000 \
+    DOTNET_GCHeapHardLimit=0x10000000 \
     LANG=C.UTF-8
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "MiniHR.dll"]

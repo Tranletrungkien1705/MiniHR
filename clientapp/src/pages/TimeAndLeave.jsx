@@ -12,6 +12,14 @@ export function Attendance() {
   const [attTotal, setAttTotal] = useState(0)
   const [attPage, setAttPage] = useState(1)
   const [attPageSize, setAttPageSize] = useState(15)
+  const [shifts, setShifts] = useState([])
+  const [schedules, setSchedules] = useState([])
+  const [schTotal, setSchTotal] = useState(0)
+  const [schPage, setSchPage] = useState(1)
+  const [schPageSize, setSchPageSize] = useState(15)
+  const [allEmps, setAllEmps] = useState([])
+  const [showShiftModal, setShowShiftModal] = useState(false)
+  const [showAssignModal, setShowAssignModal] = useState(false)
   const [sum, setSum] = useState(null)
   const [tab, setTab] = useState('today')
   const [msg, setMsg] = useState(null)
@@ -35,6 +43,19 @@ export function Attendance() {
     }).catch(e => setMsg({ ok: false, text: e.message }))
   }
 
+  const loadShifts = () => {
+    api.shifts().then(r => setShifts(r.data || [])).catch(e => setMsg({ ok: false, text: e.message }))
+    api.employees().then(r => setAllEmps(r.data || [])).catch(() => {})
+  }
+
+  const loadSchedules = (p = schPage, ps = schPageSize) => {
+    api.shiftSchedules({ period, page: p, pageSize: ps }).then(r => {
+      const d = r.data
+      if (d?.items) { setSchedules(d.items); setSchTotal(d.totalCount); setSchPage(d.page) }
+      else { setSchedules(d || []); setSchTotal((d || []).length) }
+    }).catch(e => setMsg({ ok: false, text: e.message }))
+  }
+
   const loadSummary = () => {
     api.attendances({ period }).then(r => setAttAll(r.data || [])).catch(e => setMsg({ ok: false, text: e.message }))
     api.attSummary(period).then(r => setSum(r.data)).catch(e => setMsg({ ok: false, text: e.message }))
@@ -42,12 +63,17 @@ export function Attendance() {
 
   useEffect(() => { loadToday(empPage, empPageSize) }, [empPage, empPageSize])
   useEffect(() => { loadLog(attPage, attPageSize) }, [attPage, attPageSize])
-  useEffect(() => { loadSummary() }, [])
+  useEffect(() => { loadSchedules(schPage, schPageSize) }, [schPage, schPageSize])
+  useEffect(() => { loadSummary(); loadShifts() }, [])
 
   const todayOf = (id) => attAll.find(a => a.employeeId === id && a.workDate === today)
-  const refreshAll = () => { loadToday(empPage, empPageSize); loadLog(attPage, attPageSize); loadSummary() }
+  const refreshAll = () => { loadToday(empPage, empPageSize); loadLog(attPage, attPageSize); loadSummary(); loadShifts(); loadSchedules(schPage, schPageSize) }
   const ci = async (id) => { try { const r = await api.checkIn(id); setMsg({ ok: true, text: r.data.msg }); refreshAll() } catch (e) { setMsg({ ok: false, text: e.message }) } }
   const co = async (id) => { try { const r = await api.checkOut(id); setMsg({ ok: true, text: r.data.msg }); refreshAll() } catch (e) { setMsg({ ok: false, text: e.message }) } }
+  const delShift = async (id) => {
+    if (!window.confirm('Ngừng/xóa ca làm việc này?')) return
+    try { const r = await api.deleteShift(id); setMsg({ ok: true, text: r.data.msg }); loadShifts() } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
   const ST = ['Đúng giờ', 'Đi muộn', 'Vắng', 'Nghỉ phép']
   const STCSS = ['success', 'warning', 'danger', 'info']
   const hm = (s) => s ? new Date(s).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '—'
@@ -56,10 +82,12 @@ export function Attendance() {
     <>
       <div className="toolbar">
         <div>
-          <h1>Chấm công (Giờ Việt Nam UTC+7) — Kỳ {period}</h1>
-          <div className="muted">Theo dõi chấm công vào/ra theo múi giờ Asia/Ho_Chi_Minh, trễ sau 08:30 và lịch sử tháng.</div>
+          <h1>Chấm công &amp; Ca làm việc (UTC+7) — Kỳ {period}</h1>
+          <div className="muted">Chấm công vào/ra theo ca phân lịch, tính phút đi muộn/về sớm theo WorkShift &amp; phân ca hàng loạt.</div>
         </div>
         <div className="sp" />
+        <button type="button" className="btn ghost sm" onClick={() => setShowShiftModal(true)}>+ Thêm Ca</button>
+        <button type="button" className="btn sm" onClick={() => setShowAssignModal(true)}>+ Phân ca</button>
         <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
         <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
       </div>
@@ -68,6 +96,7 @@ export function Attendance() {
           <div className="kpi"><div className="kpi-label">Đúng giờ</div><div className="kpi-val" style={{ color: 'var(--ok)' }}>{sum.present}</div></div>
           <div className="kpi"><div className="kpi-label">Đi muộn</div><div className="kpi-val" style={{ color: 'var(--warn)' }}>{sum.late}</div></div>
           <div className="kpi"><div className="kpi-label">Vắng mặt</div><div className="kpi-val" style={{ color: 'var(--err)' }}>{sum.absent}</div></div>
+          <div className="kpi"><div className="kpi-label">Số ca đang áp dụng</div><div className="kpi-val">{shifts.length}</div><div className="kpi-sub"><span>Lịch phân ca kỳ {period}: {schTotal}</span></div></div>
         </div>
       )}
       <Flash msg={msg} onClose={() => setMsg(null)} />
@@ -75,6 +104,7 @@ export function Attendance() {
       <div className="hr-tabs">
         <button type="button" className={`hr-tab ${tab === 'today' ? 'active' : ''}`} onClick={() => setTab('today')}>Chấm công hôm nay ({today})</button>
         <button type="button" className={`hr-tab ${tab === 'log' ? 'active' : ''}`} onClick={() => setTab('log')}>Nhật ký công tháng ({attTotal})</button>
+        <button type="button" className={`hr-tab ${tab === 'shifts' ? 'active' : ''}`} onClick={() => setTab('shifts')}>Ca làm việc &amp; Phân ca ({shifts.length})</button>
       </div>
 
       {tab === 'today' ? (
@@ -90,7 +120,14 @@ export function Attendance() {
                       <td className="mono">{e.code}</td><td><b>{e.fullName}</b></td><td>{e.dept || '—'}</td>
                       <td className="mono">{hm(a?.checkIn)}</td><td className="mono">{hm(a?.checkOut)}</td>
                       <td className="right tnum">{a?.workHours || '—'}</td>
-                      <td>{a ? <Badge text={ST[a.status]} css={STCSS[a.status]} /> : <span className="muted">Chưa chấm</span>}</td>
+                      <td>
+                        {a ? (
+                          <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                            <Badge text={ST[a.status]} css={STCSS[a.status]} />
+                            {a.lateMinutes > 0 && <span className="muted mono" style={{ fontSize: 11 }}>+{a.lateMinutes}p trễ</span>}
+                          </div>
+                        ) : <span className="muted">Chưa chấm</span>}
+                      </td>
                       <td className="right" onClick={ev => ev.stopPropagation()}>
                         {!a?.checkIn ? <button type="button" className="btn xs" onClick={() => ci(e.id)}>Chấm vào</button>
                           : !a?.checkOut ? <button type="button" className="btn xs gray" onClick={() => co(e.id)}>Chấm ra</button>
@@ -105,29 +142,87 @@ export function Attendance() {
           <DataTablePager page={empPage} pageSize={empPageSize} totalCount={empTotal} onPageChange={setEmpPage}
             onPageSizeChange={ps => { setEmpPageSize(ps); setEmpPage(1) }} />
         </div>
-      ) : (
+      ) : tab === 'log' ? (
         <div className="card" style={{ padding: 0 }}>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Ngày công</th><th>Nhân viên</th><th>Giờ vào</th><th>Giờ ra</th><th className="right">Giờ công</th><th>Trạng thái</th><th>Ghi chú</th></tr></thead>
+              <thead><tr><th>Ngày công</th><th>Nhân viên</th><th>Giờ vào</th><th>Giờ ra</th><th className="right">Giờ công</th><th className="right">Đi trễ</th><th>Trạng thái</th><th>Ghi chú</th></tr></thead>
               <tbody>
                 {attLog.map(a => (
                   <tr key={a.id}>
                     <td className="mono">{a.workDate}</td><td><b>{a.employeeName}</b></td>
                     <td className="mono">{hm(a.checkIn)}</td><td className="mono">{hm(a.checkOut)}</td>
                     <td className="right tnum">{a.workHours}</td>
+                    <td className="right tnum muted">{a.lateMinutes > 0 ? `${a.lateMinutes}p` : '0p'}</td>
                     <td><Badge text={ST[a.status]} css={STCSS[a.status]} /></td>
                     <td className="muted">{a.note || '—'}</td>
                   </tr>
                 ))}
-                {attLog.length === 0 && <tr><td colSpan={7} className="muted center" style={{ padding: 24 }}>Chưa có dữ liệu công.</td></tr>}
+                {attLog.length === 0 && <tr><td colSpan={8} className="muted center" style={{ padding: 24 }}>Chưa có dữ liệu công.</td></tr>}
               </tbody>
             </table>
           </div>
           <DataTablePager page={attPage} pageSize={attPageSize} totalCount={attTotal} onPageChange={setAttPage}
             onPageSizeChange={ps => { setAttPageSize(ps); setAttPage(1) }} />
         </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div className="card" style={{ padding: 0 }}>
+            <div className="card-header" style={{ padding: '12px 16px', marginBottom: 0 }}>
+              <h2 className="card-title">Danh mục Ca làm việc chuẩn</h2>
+              <button type="button" className="btn xs" onClick={() => setShowShiftModal(true)}>+ Tạo ca mới</button>
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Mã ca</th><th>Tên ca</th><th>Khung giờ</th><th className="right">Nghỉ trưa</th><th className="right">Giờ chuẩn</th><th className="right">Ân hạn trễ</th><th>Ca đêm</th><th className="right">Thao tác</th></tr></thead>
+                <tbody>
+                  {shifts.map(s => (
+                    <tr key={s.id}>
+                      <td className="mono"><b>{s.code}</b></td><td><b>{s.name}</b></td>
+                      <td className="mono">{s.startTime} – {s.endTime}</td>
+                      <td className="right tnum">{s.breakMinutes} phút</td>
+                      <td className="right tnum">{s.standardHours}h</td>
+                      <td className="right tnum">{s.graceLateMinutes} phút</td>
+                      <td>{s.isOvernight ? <Badge text="Ca đêm +30%" css="info" /> : <span className="muted">Ngày</span>}</td>
+                      <td className="right"><button type="button" className="btn xs ghost" onClick={() => delShift(s.id)}>Xóa</button></td>
+                    </tr>
+                  ))}
+                  {shifts.length === 0 && <tr><td colSpan={8} className="muted center" style={{ padding: 20 }}>Chưa có ca làm việc.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="card" style={{ padding: 0 }}>
+            <div className="card-header" style={{ padding: '12px 16px', marginBottom: 0 }}>
+              <h2 className="card-title">Lịch phân ca nhân viên — Kỳ {period} ({schTotal})</h2>
+              <button type="button" className="btn xs" onClick={() => setShowAssignModal(true)}>+ Phân ca hàng loạt</button>
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Ngày</th><th>Mã NV</th><th>Nhân viên</th><th>Phòng ban</th><th>Ca áp dụng</th><th>Khung giờ</th><th>Trạng thái</th></tr></thead>
+                <tbody>
+                  {schedules.map(sc => (
+                    <tr key={sc.id}>
+                      <td className="mono">{sc.workDate}</td><td className="mono">{sc.employeeCode}</td>
+                      <td><b>{sc.employeeName}</b></td><td>{sc.dept}</td>
+                      <td><b>{sc.shiftCode}</b> · {sc.shiftName}</td>
+                      <td className="mono">{sc.shiftTime}</td>
+                      <td>{sc.isDayOff ? <Badge text="Nghỉ tuần" css="secondary" /> : <Badge text="Làm việc" css="success" />}</td>
+                    </tr>
+                  ))}
+                  {schedules.length === 0 && <tr><td colSpan={7} className="muted center" style={{ padding: 20 }}>Chưa có lịch phân ca trong kỳ này.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+            <DataTablePager page={schPage} pageSize={schPageSize} totalCount={schTotal} onPageChange={setSchPage}
+              onPageSizeChange={ps => { setSchPageSize(ps); setSchPage(1) }} />
+          </div>
+        </div>
       )}
+
+      {showShiftModal && <WorkShiftModal onClose={() => setShowShiftModal(false)} onSaved={() => { setShowShiftModal(false); setMsg({ ok: true, text: 'Đã lưu ca làm việc mới.' }); loadShifts() }} />}
+      {showAssignModal && <BulkAssignShiftModal shifts={shifts} emps={allEmps} onClose={() => setShowAssignModal(false)} onSaved={txt => { setShowAssignModal(false); setMsg({ ok: true, text: txt }); loadSchedules(1, schPageSize) }} />}
 
       <DetailDrawer open={Boolean(openEmp)} onClose={() => setOpenEmp(null)} badge={openEmp && <span className="detail-code-pill">{openEmp.code}</span>}
         title={openEmp?.fullName || ''} subtitle={openEmp ? `Bảng công tháng ${period}` : ''}
@@ -354,8 +449,20 @@ export function Overtimes() {
   const [pageSize, setPageSize] = useState(15)
   const [totalCount, setTotalCount] = useState(0)
   const [msg, setMsg] = useState(null)
+  const [otTab, setOtTab] = useState('list')
   const [showNew, setShowNew] = useState(false)
   const [openOt, setOpenOt] = useState(null)
+  const [calcIn, setCalcIn] = useState({ baseSalary: 20800000, standardDays: 26, ot150: 8, ot200: 6, ot300: 0, nightHours: 4 })
+  const [calcOut, setCalcOut] = useState(null)
+
+  const runOtCalc = (input = calcIn) => {
+    api.calculateOvertime({
+      baseSalary: Number(input.baseSalary), standardDays: Number(input.standardDays),
+      ot150: Number(input.ot150), ot200: Number(input.ot200), ot300: Number(input.ot300), nightHours: Number(input.nightHours)
+    }).then(r => setCalcOut(r.data)).catch(e => setMsg({ ok: false, text: e.message }))
+  }
+
+  useEffect(() => { if (otTab === 'calc' && !calcOut) runOtCalc() }, [otTab])
 
   const load = (p = page, ps = pageSize) => {
     api.overtimes({ status: status === '' ? null : Number(status), period, q, page: p, pageSize: ps }).then(r => {
@@ -417,6 +524,45 @@ export function Overtimes() {
 
       <Flash msg={msg} onClose={() => setMsg(null)} />
 
+      <div className="hr-tabs">
+        <button type="button" className={`hr-tab ${otTab === 'list' ? 'active' : ''}`} onClick={() => setOtTab('list')}>Danh sách đơn OT ({totalCount})</button>
+        <button type="button" className={`hr-tab ${otTab === 'calc' ? 'active' : ''}`} onClick={() => setOtTab('calc')}>Máy tính OT 150/200/300% + Ca đêm</button>
+      </div>
+
+      {otTab === 'calc' ? (
+        <div className="hr-sim-grid">
+          <div className="card">
+            <h2>Thông số tính tiền làm thêm giờ (BLLĐ 2019)</h2>
+            <div className="form-grid">
+              <Field label="Lương cơ bản (VNĐ)"><input type="number" value={calcIn.baseSalary} onChange={e => setCalcIn({ ...calcIn, baseSalary: e.target.value })} /></Field>
+              <Field label="Ngày công chuẩn"><input type="number" value={calcIn.standardDays} onChange={e => setCalcIn({ ...calcIn, standardDays: e.target.value })} /></Field>
+              <Field label="Giờ OT ngày thường (150%)"><input type="number" step="0.5" value={calcIn.ot150} onChange={e => setCalcIn({ ...calcIn, ot150: e.target.value })} /></Field>
+              <Field label="Giờ OT cuối tuần (200%)"><input type="number" step="0.5" value={calcIn.ot200} onChange={e => setCalcIn({ ...calcIn, ot200: e.target.value })} /></Field>
+              <Field label="Giờ OT Lễ/Tết (300%)"><input type="number" step="0.5" value={calcIn.ot300} onChange={e => setCalcIn({ ...calcIn, ot300: e.target.value })} /></Field>
+              <Field label="Phụ cấp làm đêm 22h–06h (+30%)"><input type="number" step="0.5" value={calcIn.nightHours} onChange={e => setCalcIn({ ...calcIn, nightHours: e.target.value })} /></Field>
+            </div>
+            <div style={{ marginTop: 14, display: 'flex', gap: 8 }}>
+              <button type="button" className="btn sm" onClick={() => runOtCalc()}>Tính tiền OT &amp; Phần miễn thuế</button>
+            </div>
+          </div>
+          <div className="card">
+            <h2>Kết quả tách phần chịu thuế &amp; miễn thuế TNCN</h2>
+            {!calcOut ? <p className="muted">Nhấn Tính tiền OT để xem chi tiết.</p> : (
+              <div className="detail-kv-grid" style={{ border: '1px solid var(--border)', borderRadius: 10 }}>
+                <div className="detail-kv"><div className="detail-kv-label">Đơn giá 1 giờ công</div><div className="detail-kv-val tnum">{fmtMoney(calcOut.hourlyRate)}</div></div>
+                <div className="detail-kv"><div className="detail-kv-label">Tổng giờ tăng ca</div><div className="detail-kv-val tnum">{calcOut.totalHours} giờ</div></div>
+                <div className="detail-kv"><div className="detail-kv-label">OT 150% (Ngày thường)</div><div className="detail-kv-val tnum">{fmtMoney(calcOut.ot150Pay)}</div></div>
+                <div className="detail-kv"><div className="detail-kv-label">OT 200% (Cuối tuần)</div><div className="detail-kv-val tnum">{fmtMoney(calcOut.ot200Pay)}</div></div>
+                <div className="detail-kv"><div className="detail-kv-label">OT 300% (Lễ / Tết)</div><div className="detail-kv-val tnum">{fmtMoney(calcOut.ot300Pay)}</div></div>
+                <div className="detail-kv"><div className="detail-kv-label">Phụ cấp ca đêm (+30%)</div><div className="detail-kv-val tnum">{fmtMoney(calcOut.nightShiftBonus)}</div></div>
+                <div className="detail-kv"><div className="detail-kv-label">Tổng thu nhập OT</div><div className="detail-kv-val tnum" style={{ color: 'var(--brand)', fontSize: 16 }}>{fmtMoney(calcOut.totalOtPay)}</div></div>
+                <div className="detail-kv"><div className="detail-kv-label">Phần miễn thuế TNCN (vượt 100%)</div><div className="detail-kv-val tnum" style={{ color: 'var(--ok)' }}>{fmtMoney(calcOut.exemptOtAmount)}</div></div>
+                <div className="detail-kv full"><div className="detail-kv-label">Phần tính thuế TNCN (quy đổi giờ chuẩn 100%)</div><div className="detail-kv-val tnum">{fmtMoney(calcOut.taxableOtAmount)}</div></div>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
       <div className="card" style={{ padding: 0 }}>
         <div className="table-wrap">
           <table>
@@ -461,6 +607,7 @@ export function Overtimes() {
         <DataTablePager page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage}
           onPageSizeChange={ps => { setPageSize(ps); setPage(1) }} />
       </div>
+      )}
 
       <DetailDrawer open={Boolean(openOt)} onClose={() => setOpenOt(null)}
         badge={openOt && <span className="detail-code-pill">OT #{openOt.id}</span>}
@@ -551,6 +698,81 @@ function OvertimeForm({ onClose, onSaved }) {
         <Field label="Hệ số OT"><select value={f.otType} onChange={e => setF({ ...f, otType: e.target.value })}>{OTTYPES.map((t, i) => <option key={i} value={i}>{t}</option>)}</select></Field>
       </div>
       <div style={{ marginTop: 12 }}><Field label="Lý do / Công việc"><input value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} placeholder="VD: Trực chiến dịch sàn TMĐT…" /></Field></div>
+    </Modal>
+  )
+}
+
+function WorkShiftModal({ onClose, onSaved }) {
+  const [f, setF] = useState({ code: '', name: '', startTime: '08:00', endTime: '17:30', breakMinutes: 90, standardHours: 8, graceLateMinutes: 15, isOvernight: false })
+  const [err, setErr] = useState('')
+  const save = async () => {
+    try {
+      await api.saveShift({
+        ...f,
+        breakMinutes: Number(f.breakMinutes),
+        standardHours: Number(f.standardHours),
+        graceLateMinutes: Number(f.graceLateMinutes)
+      })
+      onSaved()
+    } catch (e) { setErr(e.message) }
+  }
+  return (
+    <Modal title="Thêm Ca làm việc" onClose={onClose} footer={<><button type="button" className="btn gray sm" onClick={onClose}>Hủy</button><button type="button" className="btn sm" onClick={save}>Lưu ca</button></>}>
+      {err && <Flash msg={{ ok: false, text: err }} />}
+      <div className="form-grid">
+        <Field label="Mã ca"><input value={f.code} onChange={e => setF({ ...f, code: e.target.value })} placeholder="CA-SG" /></Field>
+        <Field label="Tên ca *"><input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} placeholder="Ca sáng 06:00–14:30" /></Field>
+        <Field label="Giờ vào (HH:mm)"><input value={f.startTime} onChange={e => setF({ ...f, startTime: e.target.value })} /></Field>
+        <Field label="Giờ ra (HH:mm)"><input value={f.endTime} onChange={e => setF({ ...f, endTime: e.target.value })} /></Field>
+        <Field label="Nghỉ giữa ca (phút)"><input type="number" value={f.breakMinutes} onChange={e => setF({ ...f, breakMinutes: e.target.value })} /></Field>
+        <Field label="Giờ công chuẩn"><input type="number" step="0.5" value={f.standardHours} onChange={e => setF({ ...f, standardHours: e.target.value })} /></Field>
+        <Field label="Ân hạn đi trễ (phút)"><input type="number" value={f.graceLateMinutes} onChange={e => setF({ ...f, graceLateMinutes: e.target.value })} /></Field>
+        <Field label="Loại ca"><select value={f.isOvernight ? '1' : '0'} onChange={e => setF({ ...f, isOvernight: e.target.value === '1' })}><option value="0">Ca ban ngày</option><option value="1">Ca đêm (+30%)</option></select></Field>
+      </div>
+    </Modal>
+  )
+}
+
+function BulkAssignShiftModal({ shifts, emps, onClose, onSaved }) {
+  const today = vnTodayIso()
+  const [shiftId, setShiftId] = useState(shifts[0]?.id || '')
+  const [empIds, setEmpIds] = useState(emps.slice(0, 3).map(e => e.id))
+  const [fromDate, setFromDate] = useState(today)
+  const [toDate, setToDate] = useState(today)
+  const [err, setErr] = useState('')
+
+  useEffect(() => { if (!shiftId && shifts[0]) setShiftId(shifts[0].id) }, [shifts])
+  useEffect(() => { if (empIds.length === 0 && emps.length > 0) setEmpIds(emps.slice(0, 3).map(e => e.id)) }, [emps])
+
+  const toggleEmp = (id) => setEmpIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
+  const save = async () => {
+    try {
+      if (!shiftId) { setErr('Chọn ca làm việc.'); return }
+      if (empIds.length === 0) { setErr('Chọn ít nhất 1 nhân viên.'); return }
+      const r = await api.bulkAssignShift({ shiftId: Number(shiftId), employeeIds: empIds, fromDate, toDate })
+      onSaved(r.data.msg)
+    } catch (e) { setErr(e.message) }
+  }
+  return (
+    <Modal title="Phân ca hàng loạt" onClose={onClose} footer={<><button type="button" className="btn gray sm" onClick={onClose}>Hủy</button><button type="button" className="btn sm" onClick={save}>Áp dụng phân ca</button></>}>
+      {err && <Flash msg={{ ok: false, text: err }} />}
+      <div className="form-grid">
+        <Field label="Chọn ca làm việc"><select value={shiftId} onChange={e => setShiftId(e.target.value)}>{shifts.map(s => <option key={s.id} value={s.id}>{s.code} — {s.name} ({s.startTime}–{s.endTime})</option>)}</select></Field>
+        <Field label="Chọn nhanh"><button type="button" className="btn ghost sm" onClick={() => setEmpIds(emps.map(e => e.id))}>Chọn tất cả ({emps.length} NV)</button></Field>
+        <Field label="Từ ngày"><input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} /></Field>
+        <Field label="Đến ngày"><input type="date" value={toDate} onChange={e => setToDate(e.target.value)} /></Field>
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <div className="muted" style={{ marginBottom: 6 }}>Nhân viên áp dụng ({empIds.length} đã chọn):</div>
+        <div style={{ maxHeight: 190, overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 8, padding: 8, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 6 }}>
+          {emps.map(e => (
+            <label key={e.id} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, cursor: 'pointer' }}>
+              <input type="checkbox" checked={empIds.includes(e.id)} onChange={() => toggleEmp(e.id)} style={{ width: 16, height: 16 }} />
+              <span>{e.code} · {e.fullName}</span>
+            </label>
+          ))}
+        </div>
+      </div>
     </Modal>
   )
 }

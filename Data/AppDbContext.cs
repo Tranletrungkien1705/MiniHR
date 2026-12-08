@@ -18,6 +18,17 @@ public class AppDbContext : DbContext
     public DbSet<PayrollRun> PayrollRuns => Set<PayrollRun>();
     public DbSet<PayrollLine> PayrollLines => Set<PayrollLine>();
     public DbSet<Attendance> Attendances => Set<Attendance>();
+    public DbSet<WorkShift> WorkShifts => Set<WorkShift>();
+    public DbSet<ShiftSchedule> ShiftSchedules => Set<ShiftSchedule>();
+    public DbSet<JobRequisition> JobRequisitions => Set<JobRequisition>();
+    public DbSet<Candidate> Candidates => Set<Candidate>();
+    public DbSet<InterviewScorecard> InterviewScorecards => Set<InterviewScorecard>();
+    public DbSet<EmployeeChecklist> EmployeeChecklists => Set<EmployeeChecklist>();
+    public DbSet<EmployeeChecklistItem> EmployeeChecklistItems => Set<EmployeeChecklistItem>();
+    public DbSet<PerformanceCycle> PerformanceCycles => Set<PerformanceCycle>();
+    public DbSet<PerformanceReview> PerformanceReviews => Set<PerformanceReview>();
+    public DbSet<StatutoryPolicyConfig> StatutoryPolicyConfigs => Set<StatutoryPolicyConfig>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -139,6 +150,86 @@ public class AppDbContext : DbContext
             e.Property(x => x.TradeUnionEr).HasPrecision(18, 2);
             e.Property(x => x.TotalEmployerCost).HasPrecision(18, 2);
             e.HasOne(x => x.Run).WithMany(x => x.Lines).HasForeignKey(x => x.RunId);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<WorkShift>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.Code }).IsUnique();
+            e.Property(x => x.StandardHours).HasPrecision(6, 2);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<ShiftSchedule>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.EmployeeId, x.WorkDate }).IsUnique();
+            e.HasOne(x => x.Employee).WithMany().HasForeignKey(x => x.EmployeeId);
+            e.HasOne(x => x.Shift).WithMany().HasForeignKey(x => x.ShiftId);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<JobRequisition>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.Code }).IsUnique();
+            e.Property(x => x.SalaryMin).HasPrecision(18, 2);
+            e.Property(x => x.SalaryMax).HasPrecision(18, 2);
+            e.HasOne(x => x.Department).WithMany().HasForeignKey(x => x.DepartmentId);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<Candidate>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.Code }).IsUnique();
+            e.Property(x => x.ExpectedSalary).HasPrecision(18, 2);
+            e.Property(x => x.OfferedSalary).HasPrecision(18, 2);
+            e.HasOne(x => x.Requisition).WithMany().HasForeignKey(x => x.RequisitionId);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<InterviewScorecard>(e =>
+        {
+            e.Property(x => x.TechnicalScore).HasPrecision(5, 2);
+            e.Property(x => x.CultureScore).HasPrecision(5, 2);
+            e.Property(x => x.CommunicationScore).HasPrecision(5, 2);
+            e.Property(x => x.OverallScore).HasPrecision(5, 2);
+            e.HasOne(x => x.Candidate).WithMany().HasForeignKey(x => x.CandidateId);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<EmployeeChecklist>(e =>
+        {
+            e.HasOne(x => x.Employee).WithMany().HasForeignKey(x => x.EmployeeId);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<EmployeeChecklistItem>(e =>
+        {
+            e.HasOne(x => x.Checklist).WithMany(x => x.Items).HasForeignKey(x => x.ChecklistId);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<PerformanceCycle>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.Code }).IsUnique();
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<PerformanceReview>(e =>
+        {
+            e.Property(x => x.WeightPct).HasPrecision(6, 2);
+            e.Property(x => x.SelfScore).HasPrecision(5, 2);
+            e.Property(x => x.ManagerScore).HasPrecision(5, 2);
+            e.Property(x => x.FinalScore).HasPrecision(5, 2);
+            e.HasOne(x => x.Cycle).WithMany().HasForeignKey(x => x.CycleId);
+            e.HasOne(x => x.Employee).WithMany().HasForeignKey(x => x.EmployeeId);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<StatutoryPolicyConfig>(e =>
+        {
+            e.Property(x => x.ReferenceBaseAmount).HasPrecision(18, 2);
+            e.Property(x => x.MinWageRegion1).HasPrecision(18, 2);
+            e.Property(x => x.MinWageRegion2).HasPrecision(18, 2);
+            e.Property(x => x.MinWageRegion3).HasPrecision(18, 2);
+            e.Property(x => x.MinWageRegion4).HasPrecision(18, 2);
+            e.Property(x => x.PersonalDeduction).HasPrecision(18, 2);
+            e.Property(x => x.DependentDeduction).HasPrecision(18, 2);
+            e.Property(x => x.MealTaxExemptLimit).HasPrecision(18, 2);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<AuditLog>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.CreatedAt });
             e.HasQueryFilter(x => x.OrgId == _orgId);
         });
     }

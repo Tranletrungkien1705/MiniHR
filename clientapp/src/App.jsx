@@ -2,17 +2,27 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { Routes, Route, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import { api, fmtMoney, fmtDate, EMPSTATUS, WAGEREGIONS, vnPeriodIso } from './api'
 import { Badge, CommandPalette, DataTablePager, DetailDrawer, EnterpriseDonutChart, Field, Flash, HorizontalBarChart, Icon, Modal } from './components/EnterprisePrimitives'
-import { Departments, OrgChartView, OrgsPage } from './pages/OrgAndMasters'
+import { Departments, OrgChartView, OrgsPage, StatutoryPoliciesPage } from './pages/OrgAndMasters'
 import { Attendance, LeaveDrawer, Leaves, Overtimes } from './pages/TimeAndLeave'
 import { Commissions, Payrolls } from './pages/PayrollAndCommissions'
 import { ReportsBI } from './pages/ReportsBI'
+import { ChecklistsPage, PerformanceOKR, RecruitmentATS } from './pages/RecruitmentAndPerformance'
 
 const MODULES = [
   {
     id: 'overview', label: 'Tổng quan', icon: 'dashboard',
     items: [
       { to: '/', label: 'Bảng điều khiển HR', tag: 'KPI', icon: 'dashboard', end: true },
-      { to: '/reports', label: 'Báo cáo BI & Chi phí CTC', tag: 'BI', icon: 'chart' }
+      { to: '/reports', label: 'Báo cáo BI & Chi phí CTC', tag: 'BI', icon: 'chart', end: true },
+      { to: '/reports/bhxh-pit', label: 'BHXH D02-LT & Thuế TNCN', tag: 'Tax', icon: 'finance' }
+    ]
+  },
+  {
+    id: 'recruitment', label: 'Tuyển dụng & OKR', icon: 'award',
+    items: [
+      { to: '/recruitment', label: 'Tuyển dụng & ATS Pipeline', tag: 'ATS', icon: 'users' },
+      { to: '/checklists', label: 'Onboarding & Offboarding', tag: 'Flow', icon: 'layers' },
+      { to: '/performance', label: 'Đánh giá OKR / KPI', tag: 'OKR', icon: 'award' }
     ]
   },
   {
@@ -21,15 +31,16 @@ const MODULES = [
       { to: '/employees', label: 'Hồ sơ Nhân viên', tag: 'Staff', icon: 'users' },
       { to: '/departments', label: 'Phòng ban & Bộ phận', tag: 'Depts', icon: 'building' },
       { to: '/org-chart', label: 'Sơ đồ Tổ chức', tag: 'Tree', icon: 'tree' },
-      { to: '/orgs', label: 'Đơn vị & Pháp nhân', tag: 'Org', icon: 'layers' }
+      { to: '/orgs', label: 'Đơn vị & Pháp nhân', tag: 'Org', icon: 'layers' },
+      { to: '/masters/statutory-policies', label: 'Định mức BHXH & Thuế TNCN', tag: '2026', icon: 'finance' }
     ]
   },
   {
     id: 'time', label: 'Chấm công & Nghỉ phép', icon: 'clock',
     items: [
-      { to: '/attendance', label: 'Chấm công hàng ngày', tag: 'Timesheet', icon: 'clock' },
+      { to: '/attendance', label: 'Chấm công & Phân ca', tag: 'Shift', icon: 'clock' },
       { to: '/leaves', label: 'Đơn xin nghỉ phép', tag: 'Leave', icon: 'calendar' },
-      { to: '/overtimes', label: 'Làm thêm giờ (OT)', tag: 'OT', icon: 'clock' }
+      { to: '/overtimes', label: 'Làm thêm giờ & Máy tính OT', tag: 'OT', icon: 'clock' }
     ]
   },
   {
@@ -48,6 +59,7 @@ function matchItem(it, pathname) {
 function ShellLayout() {
   const [navFilter, setNavFilter] = useState('')
   const [collapsed, setCollapsed] = useState(false)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [cmdOpen, setCmdOpen] = useState(false)
   const [orgs, setOrgs] = useState([])
   const [currentOrgId, setCurrentOrgId] = useState('')
@@ -73,6 +85,7 @@ function ShellLayout() {
   }
 
   useEffect(() => { loadOrgs() }, [])
+  useEffect(() => { setMobileNavOpen(false) }, [loc.pathname])
 
   useEffect(() => {
     const h = (e) => {
@@ -95,6 +108,7 @@ function ShellLayout() {
   return (
     <div className="hr-shell">
       <header className="hr-topbar">
+        <button type="button" className="hr-menu-btn" aria-label="Mở menu" onClick={() => setMobileNavOpen(v => !v)}>☰</button>
         <NavLink to="/" className="hr-brand">
           <div className="hr-brand-mark">MH</div>
           <div>
@@ -121,7 +135,8 @@ function ShellLayout() {
       </header>
 
       <div className="hr-body">
-        <aside className={`hr-sidebar ${collapsed ? 'collapsed' : ''}`}>
+        {mobileNavOpen && <div className="mobile-nav-backdrop" onClick={() => setMobileNavOpen(false)} />}
+        <aside className={`hr-sidebar ${collapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
           <div className="hr-sidebar-head">
             <span className="hr-sidebar-title">{activeMod.label}</span>
             <button type="button" className="hr-collapse-btn" onClick={() => setCollapsed(v => !v)} aria-label="Thu gọn menu">
@@ -133,7 +148,7 @@ function ShellLayout() {
           </div>
           <nav className="hr-subnav">
             {visibleSubs.map(it => (
-              <NavLink key={it.to} to={it.to} end={it.end} className={({ isActive }) => `hr-sublink ${isActive ? 'active' : ''}`}>
+              <NavLink key={it.to} to={it.to} end={it.end} onClick={() => setMobileNavOpen(false)} className={({ isActive }) => `hr-sublink ${isActive ? 'active' : ''}`}>
                 <Icon name={it.icon} size={15} /><span>{it.label}</span>
                 {it.tag && <span className="hr-sub-badge">{it.tag}</span>}
               </NavLink>
@@ -335,6 +350,7 @@ function Employees() {
 function EmpDrawer({ id, depts, onClose, onUpdated }) {
   const [e, setE] = useState(null)
   const [edit, setEdit] = useState(null)
+  const [payslipPeriod, setPayslipPeriod] = useState(vnPeriodIso())
   const [err, setErr] = useState('')
   const load = () => {
     if (!id) return
@@ -397,9 +413,10 @@ function EmpDrawer({ id, depts, onClose, onUpdated }) {
       subtitle={e ? `${e.position || 'Nhân viên'} · ${e.dept || 'Chưa phân phòng ban'}` : ''}
       footer={e && (
         <>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <button type="button" className="btn ghost sm" onClick={quickCheckIn}>Chấm vào</button>
-            <a href={api.exportPayslipUrl(e.id)} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
+            <input type="month" value={payslipPeriod} onChange={ev => setPayslipPeriod(ev.target.value)} style={{ width: 138, padding: '5px 8px' }} aria-label="Kỳ phiếu lương" />
+            <a href={api.exportPayslipUrl(e.id, payslipPeriod)} target="_blank" rel="noreferrer" className="btn ghost sm">Phiếu lương PDF</a>
             <button type="button" className="btn danger sm" onClick={archiveEmp}>Lưu trữ / Xóa</button>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
@@ -519,10 +536,15 @@ export default function App() {
       <Route path="/" element={<ShellLayout />}>
         <Route index element={<Dashboard />} />
         <Route path="reports" element={<ReportsBI />} />
+        <Route path="reports/bhxh-pit" element={<ReportsBI initialTab="bhxh" />} />
+        <Route path="recruitment" element={<RecruitmentATS />} />
+        <Route path="checklists" element={<ChecklistsPage />} />
+        <Route path="performance" element={<PerformanceOKR />} />
         <Route path="employees" element={<Employees />} />
         <Route path="departments" element={<Departments />} />
         <Route path="org-chart" element={<OrgChartView />} />
         <Route path="orgs" element={<OrgsRouteWrapper />} />
+        <Route path="masters/statutory-policies" element={<StatutoryPoliciesPage />} />
         <Route path="attendance" element={<Attendance />} />
         <Route path="leaves" element={<Leaves />} />
         <Route path="overtimes" element={<Overtimes />} />

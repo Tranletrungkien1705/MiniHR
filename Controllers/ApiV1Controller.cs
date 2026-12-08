@@ -684,7 +684,8 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
         var list = (await svc.AttendancesAsync(period)).Select(a => new
         {
             a.Id, a.EmployeeId, a.EmployeeName, workDate = a.WorkDate.ToString("yyyy-MM-dd"),
-            checkIn = a.CheckIn, checkOut = a.CheckOut, status = (int)a.Status, workHours = a.WorkHours, a.Note
+            checkIn = a.CheckIn, checkOut = a.CheckOut, status = (int)a.Status, workHours = a.WorkHours,
+            a.ShiftId, a.LateMinutes, a.EarlyMinutes, a.Note
         }).ToList();
         return Ok(PaginateOrAll(list, page, pageSize));
     }
@@ -716,6 +717,337 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpGet("reports/payroll-cost")]
     public async Task<IActionResult> PayrollCostReport([FromQuery] string? period)
         => Ok(await svc.GetPayrollCostReportAsync(period));
+
+    [HttpGet("reports/bhxh-pit")]
+    public async Task<IActionResult> BhxhPitReport([FromQuery] string? period)
+        => Ok(await svc.GetBhxhPitSummaryAsync(period));
+
+    [HttpGet("reports/audit-logs")]
+    public async Task<IActionResult> AuditLogs([FromQuery] int take = 100, [FromQuery] int? page = null, [FromQuery] int? pageSize = null)
+    {
+        var list = await svc.AuditLogsAsync(take);
+        return Ok(PaginateOrAll(list, page, pageSize));
+    }
+
+    // ── Shifts, Schedules & OT Calculator ──
+    [HttpGet("shifts")]
+    public async Task<IActionResult> WorkShifts() => Ok(await svc.WorkShiftsAsync());
+
+    [HttpPost("shifts")]
+    public async Task<IActionResult> SaveWorkShift([FromBody] WorkShiftReq r)
+    {
+        try
+        {
+            var s = await svc.SaveWorkShiftAsync(new WorkShift
+            {
+                Id = r.Id, Code = r.Code ?? "", Name = r.Name, StartTime = r.StartTime, EndTime = r.EndTime,
+                BreakMinutes = r.BreakMinutes, StandardHours = r.StandardHours, GraceLateMinutes = r.GraceLateMinutes,
+                IsOvernight = r.IsOvernight, IsActive = r.IsActive
+            });
+            return Ok(s);
+        }
+        catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+    }
+
+    [HttpDelete("shifts/{id:int}")]
+    public async Task<IActionResult> DeleteWorkShift(int id)
+    {
+        var (ok, msg) = await svc.DeleteWorkShiftAsync(id);
+        return ok ? Ok(new { ok, msg }) : BadRequest(new { error = msg });
+    }
+
+    [HttpGet("shift-schedules")]
+    public async Task<IActionResult> ShiftSchedules([FromQuery] string? period, [FromQuery] int? deptId, [FromQuery] int? page, [FromQuery] int? pageSize)
+    {
+        var list = (await svc.ShiftSchedulesAsync(period, deptId)).Select(s => new
+        {
+            s.Id, s.EmployeeId, employeeCode = s.Employee?.Code, employeeName = s.Employee?.FullName,
+            dept = s.Employee?.Department?.Name ?? "—", s.ShiftId, shiftCode = s.Shift?.Code, shiftName = s.Shift?.Name,
+            shiftTime = s.Shift != null ? $"{s.Shift.StartTime}–{s.Shift.EndTime}" : "—",
+            workDate = s.WorkDate.ToString("yyyy-MM-dd"), s.IsDayOff, s.Note
+        }).ToList();
+        return Ok(PaginateOrAll(list, page, pageSize));
+    }
+
+    [HttpPost("shift-schedules/bulk")]
+    public async Task<IActionResult> BulkAssignShift([FromBody] BulkShiftReq r)
+    {
+        if (r.EmployeeIds == null || r.EmployeeIds.Count == 0) return BadRequest(new { error = "Chọn ít nhất 1 nhân viên." });
+        try
+        {
+            var count = await svc.BulkAssignShiftAsync(r.ShiftId, r.EmployeeIds,
+                r.FromDate == default ? VnTime.Today : r.FromDate,
+                r.ToDate == default ? VnTime.Today.AddDays(6) : r.ToDate);
+            return Ok(new { ok = true, assigned = count, msg = $"Đã phân ca cho {count} lượt ngày công." });
+        }
+        catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+    }
+
+    [HttpPost("overtimes/calculate")]
+    public IActionResult CalculateOvertime([FromBody] OtCalcReq r)
+        => Ok(svc.CalculateOvertimePay(r.BaseSalary, r.StandardDays, r.Ot150, r.Ot200, r.Ot300, r.NightHours));
+
+    // ── ATS Recruitment Pipeline ──
+    [HttpGet("recruitment/requisitions")]
+    public async Task<IActionResult> Requisitions([FromQuery] RequisitionStatus? status, [FromQuery] string? q, [FromQuery] int? page, [FromQuery] int? pageSize)
+    {
+        var allCands = await db.Candidates.AsNoTracking().ToListAsync();
+        var list = (await svc.RequisitionsAsync(status, q)).Select(r => new
+        {
+            r.Id, r.Code, r.Title, r.DepartmentId, deptName = r.Department?.Name ?? "—",
+            r.HeadcountTarget, r.HiredCount, r.SalaryMin, r.SalaryMax, r.EmploymentType, r.Priority,
+            targetDate = r.TargetDate?.ToString("yyyy-MM-dd"), r.HiringManagerName, r.Description,
+            status = (int)r.Status, statusText = Ui.ReqSt(r.Status).t, statusCss = Ui.ReqSt(r.Status).css,
+            candidatesCount = allCands.Count(c => c.RequisitionId == r.Id),
+            offerCount = allCands.Count(c => c.RequisitionId == r.Id && c.Stage == CandidateStage.OfferSent),
+            r.CreatedAt
+        }).ToList();
+        return Ok(PaginateOrAll(list, page, pageSize));
+    }
+
+    [HttpPost("recruitment/requisitions")]
+    public async Task<IActionResult> SaveRequisition([FromBody] JobReqDto r)
+    {
+        try
+        {
+            var saved = await svc.SaveRequisitionAsync(new JobRequisition
+            {
+                Id = r.Id, Code = r.Code ?? "", Title = r.Title, DepartmentId = r.DepartmentId,
+                HeadcountTarget = r.HeadcountTarget, SalaryMin = r.SalaryMin, SalaryMax = r.SalaryMax,
+                EmploymentType = r.EmploymentType ?? "Toàn thời gian", Priority = r.Priority ?? "Normal",
+                TargetDate = r.TargetDate, Status = (RequisitionStatus)r.Status,
+                HiringManagerName = r.HiringManagerName, Description = r.Description
+            });
+            return Ok(saved);
+        }
+        catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+    }
+
+    [HttpGet("recruitment/candidates")]
+    public async Task<IActionResult> Candidates([FromQuery] int? requisitionId, [FromQuery] CandidateStage? stage, [FromQuery] string? q, [FromQuery] int? page, [FromQuery] int? pageSize)
+    {
+        var scores = await db.InterviewScorecards.AsNoTracking().ToListAsync();
+        var list = (await svc.CandidatesAsync(requisitionId, stage, q)).Select(c =>
+        {
+            var cs = scores.Where(s => s.CandidateId == c.Id).ToList();
+            return new
+            {
+                c.Id, c.Code, c.RequisitionId, reqCode = c.Requisition?.Code, reqTitle = c.Requisition?.Title,
+                deptName = c.Requisition?.Department?.Name ?? "—",
+                c.FullName, c.Email, c.Phone, c.Source,
+                stage = (int)c.Stage, stageText = Ui.CandStage(c.Stage).t, stageCss = Ui.CandStage(c.Stage).css,
+                c.ExpectedSalary, c.OfferedSalary,
+                offerValidUntil = c.OfferValidUntil?.ToString("yyyy-MM-dd"),
+                c.OfferAcceptedAt, c.HiredEmployeeId, c.ResumeNote, c.CreatedAt,
+                scorecardCount = cs.Count,
+                avgScore = cs.Count > 0 ? Math.Round(cs.Average(x => x.OverallScore), 1) : 0m
+            };
+        }).ToList();
+        return Ok(PaginateOrAll(list, page, pageSize));
+    }
+
+    [HttpPost("recruitment/candidates")]
+    public async Task<IActionResult> CreateCandidate([FromBody] CandidateReq r)
+    {
+        try
+        {
+            var c = await svc.CreateCandidateAsync(new Candidate
+            {
+                RequisitionId = r.RequisitionId, FullName = r.FullName, Email = r.Email, Phone = r.Phone,
+                Source = r.Source ?? "TopCV", ExpectedSalary = r.ExpectedSalary, OfferedSalary = r.OfferedSalary,
+                ResumeNote = r.ResumeNote
+            });
+            return Ok(c);
+        }
+        catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+    }
+
+    [HttpPost("recruitment/candidates/{id:int}/stage")]
+    public async Task<IActionResult> AdvanceCandidateStage(int id, [FromBody] CandidateStageReq r)
+    {
+        var (ok, msg, cand, empId) = await svc.AdvanceCandidateStageAsync(
+            id, (CandidateStage)r.Stage, r.OfferedSalary, r.OfferValidUntil, r.Note, r.ConvertToEmployee);
+        if (!ok) return BadRequest(new { error = msg });
+        await cache.RemoveByPrefixAsync("hr:");
+        return Ok(new { ok, msg, stage = (int)cand!.Stage, createdEmployeeId = empId });
+    }
+
+    [HttpGet("recruitment/scorecards")]
+    public async Task<IActionResult> Scorecards([FromQuery] int? candidateId)
+    {
+        var list = (await svc.ScorecardsAsync(candidateId)).Select(s => new
+        {
+            s.Id, s.CandidateId, candidateName = s.Candidate?.FullName, candidateCode = s.Candidate?.Code,
+            s.RoundName, s.InterviewerName, s.ScheduledAt,
+            s.TechnicalScore, s.CultureScore, s.CommunicationScore, s.OverallScore,
+            recommendation = (int)s.Recommendation, recText = Ui.RecText(s.Recommendation).t, recCss = Ui.RecText(s.Recommendation).css,
+            s.Notes
+        }).ToList();
+        return Ok(list);
+    }
+
+    [HttpPost("recruitment/scorecards")]
+    public async Task<IActionResult> CreateScorecard([FromBody] ScorecardReq r)
+    {
+        try
+        {
+            var s = await svc.CreateScorecardAsync(new InterviewScorecard
+            {
+                CandidateId = r.CandidateId, RoundName = r.RoundName ?? "Vòng 1: Chuyên môn",
+                InterviewerName = r.InterviewerName ?? "HR / Trưởng BP",
+                ScheduledAt = r.ScheduledAt ?? VnTime.Now,
+                TechnicalScore = r.TechnicalScore, CultureScore = r.CultureScore, CommunicationScore = r.CommunicationScore,
+                Recommendation = (InterviewRecommendation)r.Recommendation, Notes = r.Notes
+            });
+            return Ok(s);
+        }
+        catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+    }
+
+    // ── Onboarding & Offboarding Checklists ──
+    [HttpGet("checklists")]
+    public async Task<IActionResult> Checklists([FromQuery] ChecklistFlowType? flowType, [FromQuery] ChecklistStatus? status, [FromQuery] string? q, [FromQuery] int? page, [FromQuery] int? pageSize)
+    {
+        var list = (await svc.ChecklistsAsync(flowType, status, q)).Select(cl =>
+        {
+            int done = cl.Items.Count(i => i.IsCompleted);
+            int total = cl.Items.Count;
+            return new
+            {
+                cl.Id, cl.EmployeeId, employeeCode = cl.Employee?.Code, employeeName = cl.Employee?.FullName,
+                dept = cl.Employee?.Department?.Name ?? "—",
+                flowType = (int)cl.FlowType, flowTypeName = cl.FlowType == ChecklistFlowType.Onboarding ? "Onboarding" : "Offboarding",
+                cl.Title, targetDate = cl.TargetDate.ToString("yyyy-MM-dd"),
+                status = (int)cl.Status, statusText = Ui.CheckSt(cl.Status).t, statusCss = Ui.CheckSt(cl.Status).css,
+                cl.Notes, cl.CompletedAt, cl.CreatedAt,
+                doneCount = done, totalCount = total,
+                progressPct = total > 0 ? Math.Round(done * 100.0 / total, 0) : 0,
+                items = cl.Items.OrderBy(i => i.SortOrder).Select(i => new
+                {
+                    i.Id, i.Category, i.Title, i.AssigneeRole, i.IsCompleted, i.CompletedBy, i.CompletedAt, i.SortOrder
+                }).ToList()
+            };
+        }).ToList();
+        return Ok(PaginateOrAll(list, page, pageSize));
+    }
+
+    [HttpPost("checklists")]
+    public async Task<IActionResult> CreateChecklist([FromBody] ChecklistReq r)
+    {
+        try
+        {
+            var cl = await svc.CreateChecklistAsync(r.EmployeeId, (ChecklistFlowType)r.FlowType, r.Title, r.TargetDate, r.Notes);
+            return Ok(new { cl.Id, cl.Title });
+        }
+        catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+    }
+
+    [HttpPost("checklists/{id:int}/items")]
+    public async Task<IActionResult> AddChecklistItem(int id, [FromBody] ChecklistItemReq r)
+    {
+        var (ok, msg, item) = await svc.AddChecklistItemAsync(id, r.Category ?? "HR", r.Title, r.AssigneeRole ?? "HR");
+        return ok ? Ok(new { ok, msg, itemId = item!.Id }) : BadRequest(new { error = msg });
+    }
+
+    [HttpPost("checklist-tasks/{itemId:int}/toggle")]
+    public async Task<IActionResult> ToggleChecklistItem(int itemId)
+    {
+        var (ok, msg, cl) = await svc.ToggleChecklistItemAsync(itemId);
+        return ok ? Ok(new { ok, msg, status = (int)cl!.Status }) : BadRequest(new { error = msg });
+    }
+
+    [HttpDelete("checklists/{id:int}")]
+    public async Task<IActionResult> DeleteChecklist(int id)
+    {
+        var (ok, msg) = await svc.DeleteChecklistAsync(id);
+        return ok ? Ok(new { ok, msg }) : BadRequest(new { error = msg });
+    }
+
+    // ── OKR / KPI Performance Review Cycles ──
+    [HttpGet("performance/cycles")]
+    public async Task<IActionResult> PerformanceCycles()
+    {
+        var reviews = await db.PerformanceReviews.AsNoTracking().ToListAsync();
+        var cycles = (await svc.PerformanceCyclesAsync()).Select(c => new
+        {
+            c.Id, c.Code, c.Name, c.PeriodType,
+            startDate = c.StartDate.ToString("yyyy-MM-dd"),
+            endDate = c.EndDate.ToString("yyyy-MM-dd"),
+            status = (int)c.Status,
+            statusText = c.Status.ToString(),
+            reviewCount = reviews.Count(r => r.CycleId == c.Id),
+            avgScore = reviews.Where(r => r.CycleId == c.Id && r.FinalScore > 0).Select(r => (double?)r.FinalScore).DefaultIfEmpty(0).Average() ?? 0
+        }).ToList();
+        return Ok(cycles);
+    }
+
+    [HttpPost("performance/cycles")]
+    public async Task<IActionResult> SavePerformanceCycle([FromBody] PerfCycleReq r)
+    {
+        try
+        {
+            var c = await svc.SavePerformanceCycleAsync(new PerformanceCycle
+            {
+                Id = r.Id, Code = r.Code ?? "", Name = r.Name, PeriodType = r.PeriodType ?? "Quarterly",
+                StartDate = r.StartDate == default ? VnTime.Today : r.StartDate,
+                EndDate = r.EndDate == default ? VnTime.Today.AddMonths(3) : r.EndDate,
+                Status = (PerformanceCycleStatus)r.Status
+            });
+            return Ok(c);
+        }
+        catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+    }
+
+    [HttpGet("performance/reviews")]
+    public async Task<IActionResult> PerformanceReviews([FromQuery] int? cycleId, [FromQuery] int? employeeId, [FromQuery] PerformanceReviewStatus? status, [FromQuery] string? q, [FromQuery] int? page, [FromQuery] int? pageSize)
+    {
+        var list = (await svc.PerformanceReviewsAsync(cycleId, employeeId, status, q)).Select(r => new
+        {
+            r.Id, r.CycleId, cycleCode = r.Cycle?.Code, cycleName = r.Cycle?.Name,
+            r.EmployeeId, employeeCode = r.Employee?.Code, employeeName = r.Employee?.FullName,
+            dept = r.Employee?.Department?.Name ?? "—",
+            r.ReviewerName, r.ObjectiveTitle, r.KeyResultsText, r.WeightPct,
+            r.SelfScore, r.ManagerScore, r.FinalScore, r.RatingGrade,
+            status = (int)r.Status, statusText = Ui.PerfRevSt(r.Status).t, statusCss = Ui.PerfRevSt(r.Status).css,
+            r.Feedback, r.UpdatedAt
+        }).ToList();
+        return Ok(PaginateOrAll(list, page, pageSize));
+    }
+
+    [HttpPost("performance/reviews")]
+    public async Task<IActionResult> SavePerformanceReview([FromBody] PerfReviewReq r)
+    {
+        try
+        {
+            var saved = await svc.SavePerformanceReviewAsync(new PerformanceReview
+            {
+                Id = r.Id, CycleId = r.CycleId, EmployeeId = r.EmployeeId, ReviewerName = r.ReviewerName ?? "Quản lý trực tiếp",
+                ObjectiveTitle = r.ObjectiveTitle, KeyResultsText = r.KeyResultsText ?? "",
+                WeightPct = r.WeightPct > 0 ? r.WeightPct : 100m, SelfScore = r.SelfScore, ManagerScore = r.ManagerScore,
+                Feedback = r.Feedback
+            });
+            return Ok(saved);
+        }
+        catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+    }
+
+    [HttpPost("performance/reviews/{id:int}/advance")]
+    public async Task<IActionResult> AdvancePerformanceReview(int id, [FromBody] PerfAdvanceReq r)
+    {
+        var (ok, msg, rev) = await svc.AdvancePerformanceReviewAsync(id, r.SelfScore, r.ManagerScore, r.Feedback, r.TargetStatus.HasValue ? (PerformanceReviewStatus)r.TargetStatus.Value : null);
+        return ok ? Ok(new { ok, msg, finalScore = rev!.FinalScore, ratingGrade = rev.RatingGrade, status = (int)rev.Status }) : BadRequest(new { error = msg });
+    }
+
+    // ── Statutory Policies ──
+    [HttpGet("statutory-policies")]
+    public async Task<IActionResult> StatutoryPolicies() => Ok(await svc.StatutoryPoliciesAsync());
+
+    [HttpPost("statutory-policies")]
+    public async Task<IActionResult> SaveStatutoryPolicy([FromBody] StatutoryPolicyConfig cfg)
+    {
+        try { return Ok(await svc.SaveStatutoryPolicyAsync(cfg)); }
+        catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
+    }
 }
 
 public record DashDto(int Headcount, int OnLeave, int PendingLeaves, decimal PayrollMonth, List<ByDeptDto> ByDept, int PendingOvertimes = 0, decimal CurrentMonthCommission = 0m);
@@ -820,3 +1152,16 @@ public class PayrollSimReq
     public decimal TaxableAllowances { get; set; }
     public decimal OtherDeduction { get; set; }
 }
+
+public class WorkShiftReq { public int Id { get; set; } public string? Code { get; set; } public string Name { get; set; } = ""; public string StartTime { get; set; } = "08:00"; public string EndTime { get; set; } = "17:30"; public int BreakMinutes { get; set; } = 90; public decimal StandardHours { get; set; } = 8m; public int GraceLateMinutes { get; set; } = 15; public bool IsOvernight { get; set; } public bool IsActive { get; set; } = true; }
+public class BulkShiftReq { public int ShiftId { get; set; } public List<int> EmployeeIds { get; set; } = []; public DateTime FromDate { get; set; } public DateTime ToDate { get; set; } }
+public class OtCalcReq { public decimal BaseSalary { get; set; } = 20_800_000m; public decimal StandardDays { get; set; } = 26m; public decimal Ot150 { get; set; } public decimal Ot200 { get; set; } public decimal Ot300 { get; set; } public decimal NightHours { get; set; } }
+public class JobReqDto { public int Id { get; set; } public string? Code { get; set; } public string Title { get; set; } = ""; public int? DepartmentId { get; set; } public int HeadcountTarget { get; set; } = 1; public decimal SalaryMin { get; set; } public decimal SalaryMax { get; set; } public string? EmploymentType { get; set; } public string? Priority { get; set; } public DateTime? TargetDate { get; set; } public int Status { get; set; } = 1; public string? HiringManagerName { get; set; } public string? Description { get; set; } }
+public class CandidateReq { public int RequisitionId { get; set; } public string FullName { get; set; } = ""; public string? Email { get; set; } public string? Phone { get; set; } public string? Source { get; set; } public decimal ExpectedSalary { get; set; } public decimal OfferedSalary { get; set; } public string? ResumeNote { get; set; } }
+public class CandidateStageReq { public int Stage { get; set; } public decimal? OfferedSalary { get; set; } public DateTime? OfferValidUntil { get; set; } public string? Note { get; set; } public bool ConvertToEmployee { get; set; } }
+public class ScorecardReq { public int CandidateId { get; set; } public string? RoundName { get; set; } public string? InterviewerName { get; set; } public DateTime? ScheduledAt { get; set; } public decimal TechnicalScore { get; set; } = 8m; public decimal CultureScore { get; set; } = 8m; public decimal CommunicationScore { get; set; } = 8m; public int Recommendation { get; set; } = 1; public string? Notes { get; set; } }
+public class ChecklistReq { public int EmployeeId { get; set; } public int FlowType { get; set; } public string? Title { get; set; } public DateTime? TargetDate { get; set; } public string? Notes { get; set; } }
+public class ChecklistItemReq { public string? Category { get; set; } public string Title { get; set; } = ""; public string? AssigneeRole { get; set; } }
+public class PerfCycleReq { public int Id { get; set; } public string? Code { get; set; } public string Name { get; set; } = ""; public string? PeriodType { get; set; } public DateTime StartDate { get; set; } public DateTime EndDate { get; set; } public int Status { get; set; } = 1; }
+public class PerfReviewReq { public int Id { get; set; } public int CycleId { get; set; } public int EmployeeId { get; set; } public string? ReviewerName { get; set; } public string ObjectiveTitle { get; set; } = ""; public string? KeyResultsText { get; set; } public decimal WeightPct { get; set; } = 100m; public decimal SelfScore { get; set; } public decimal ManagerScore { get; set; } public string? Feedback { get; set; } }
+public class PerfAdvanceReq { public decimal? SelfScore { get; set; } public decimal? ManagerScore { get; set; } public string? Feedback { get; set; } public int? TargetStatus { get; set; } }
