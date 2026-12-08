@@ -9,47 +9,47 @@ import { ReportsBI } from './pages/ReportsBI'
 import { ChecklistsPage, PerformanceOKR, RecruitmentATS } from './pages/RecruitmentAndPerformance'
 import { VinaCopilotDrawer } from './vinacore-ui/components/VinaCopilotDrawer.jsx'
 import { VinaConsentCheckbox, submitVinaConsent } from './vinacore-ui/components/VinaConsentCheckbox.jsx'
+import { VinaWorkflowMap } from './vinacore-ui/components/VinaWorkflowMap.jsx'
 
 const MODULES = [
   {
-    id: 'overview', label: 'Tổng quan', icon: 'dashboard',
+    id: 'tier1', label: 'Đầu vào & Ca làm', icon: 'users',
+    tierTitle: 'Tầng 1 · Đầu vào Nhân sự & Ca (B1–B2)',
     items: [
-      { to: '/', label: 'Bảng điều khiển HR', tag: 'KPI', icon: 'dashboard', end: true },
-      { to: '/reports', label: 'Báo cáo BI & Chi phí CTC', tag: 'BI', icon: 'chart', end: true },
-      { to: '/reports/bhxh-pit', label: 'BHXH D02-LT & Thuế TNCN', tag: 'Tax', icon: 'finance' }
-    ]
-  },
-  {
-    id: 'recruitment', label: 'Tuyển dụng & OKR', icon: 'award',
-    items: [
-      { to: '/recruitment', label: 'Tuyển dụng & ATS Pipeline', tag: 'ATS', icon: 'users' },
-      { to: '/checklists', label: 'Onboarding & Offboarding', tag: 'Flow', icon: 'layers' },
-      { to: '/performance', label: 'Đánh giá OKR / KPI', tag: 'OKR', icon: 'award' }
-    ]
-  },
-  {
-    id: 'org', label: 'Nhân sự & Tổ chức', icon: 'users',
-    items: [
-      { to: '/employees', label: 'Hồ sơ Nhân viên', tag: 'Staff', icon: 'users' },
-      { to: '/departments', label: 'Phòng ban & Bộ phận', tag: 'Depts', icon: 'building' },
+      { to: '/recruitment', label: 'Tuyển dụng & ATS Pipeline', tag: 'B1·ATS', icon: 'users' },
+      { to: '/employees', label: 'Hồ sơ Nhân viên & HĐLĐ', tag: 'B1·HR', icon: 'users' },
+      { to: '/departments', label: 'Phòng ban & Bộ phận', tag: 'Dept', icon: 'building' },
       { to: '/org-chart', label: 'Sơ đồ Tổ chức', tag: 'Tree', icon: 'tree' },
+      { to: '/checklists', label: 'Onboarding & Offboarding', tag: 'Flow', icon: 'layers' },
       { to: '/orgs', label: 'Đơn vị & Pháp nhân', tag: 'Org', icon: 'layers' },
-      { to: '/masters/statutory-policies', label: 'Định mức BHXH & Thuế TNCN', tag: '2026', icon: 'finance' }
+      { to: '/masters/statutory-policies', label: 'Định mức BHXH & Thuế 2026', tag: '2026', icon: 'finance' }
     ]
   },
   {
-    id: 'time', label: 'Chấm công & Nghỉ phép', icon: 'clock',
+    id: 'tier2', label: 'Chấm công, Phép & OT', icon: 'clock',
+    tierTitle: 'Tầng 2 · Chấm công, Phép & OT (B3–B4)',
     items: [
-      { to: '/attendance', label: 'Chấm công & Phân ca', tag: 'Shift', icon: 'clock' },
-      { to: '/leaves', label: 'Đơn xin nghỉ phép', tag: 'Leave', icon: 'calendar' },
-      { to: '/overtimes', label: 'Làm thêm giờ & Máy tính OT', tag: 'OT', icon: 'clock' }
+      { to: '/attendance', label: 'Chấm công & Phân ca làm việc', tag: 'B2·Ca', icon: 'clock' },
+      { to: '/leaves', label: 'Đơn xin nghỉ phép', tag: 'B4·Phép', icon: 'calendar' },
+      { to: '/overtimes', label: 'Làm thêm giờ & Máy tính OT', tag: 'B3·OT', icon: 'clock' }
     ]
   },
   {
-    id: 'payroll', label: 'Lương & Hoa hồng', icon: 'finance',
+    id: 'tier3', label: 'Lương 2026 & OKR', icon: 'finance',
+    tierTitle: 'Tầng 3 · Tính lương & Hiệu suất (B5–B6)',
     items: [
-      { to: '/payrolls', label: 'Kỳ lương & Giả lập Net', tag: 'Payroll', icon: 'finance' },
-      { to: '/commissions', label: 'Hoa hồng Sales & KTV', tag: 'Comm', icon: 'award' }
+      { to: '/payrolls', label: 'Kỳ lương & Giả lập Net 2026', tag: 'B5·C&B', icon: 'finance' },
+      { to: '/commissions', label: 'Hoa hồng Sales & KTV', tag: 'Comm', icon: 'award' },
+      { to: '/performance', label: 'Đánh giá OKR / KPI & UNC', tag: 'B6·OKR', icon: 'award' }
+    ]
+  },
+  {
+    id: 'tier4', label: 'Điều hành & Thuế', icon: 'dashboard',
+    tierTitle: 'Tầng 4 · Điều hành & Luật định (B7)',
+    items: [
+      { to: '/', label: 'Bảng điều khiển HR (Pipeline)', tag: 'KPI', icon: 'dashboard', end: true },
+      { to: '/reports', label: 'Báo cáo BI & Chi phí CTC', tag: 'B7·BI', icon: 'chart', end: true },
+      { to: '/reports/bhxh-pit', label: 'BHXH D02-LT & 05/KK-TNCN', tag: 'B7·Thuế', icon: 'finance' }
     ]
   }
 ]
@@ -78,12 +78,16 @@ function ShellLayout({ externalRefresh = 0 }) {
   const navigate = useNavigate()
 
   const flatItems = useMemo(() => MODULES.flatMap(m => m.items.map(it => ({ ...it, group: m.label, path: it.to }))), [])
-  const activeMod = useMemo(() => MODULES.find(m => m.items.some(it => matchItem(it, loc.pathname))) || MODULES[0], [loc.pathname])
+  const activeMod = useMemo(() => MODULES.find(m => m.items.some(it => matchItem(it, loc.pathname))) || MODULES[3], [loc.pathname])
   const activeItem = useMemo(() => flatItems.find(it => matchItem(it, loc.pathname)) || activeMod.items[0], [flatItems, activeMod, loc.pathname])
-  const visibleSubs = useMemo(() => {
+  const visibleTiers = useMemo(() => {
     const q = navFilter.trim().toLowerCase()
-    return q ? activeMod.items.filter(it => `${it.label} ${it.tag}`.toLowerCase().includes(q)) : activeMod.items
-  }, [activeMod, navFilter])
+    if (!q) return MODULES
+    return MODULES.map(m => ({
+      ...m,
+      items: m.items.filter(it => `${it.label} ${it.tag} ${m.tierTitle}`.toLowerCase().includes(q))
+    })).filter(m => m.items.length > 0)
+  }, [navFilter])
 
   const loadOrgs = () => {
     api.orgs().then(r => {
@@ -150,21 +154,29 @@ function ShellLayout({ externalRefresh = 0 }) {
         {mobileNavOpen && <div className="mobile-nav-backdrop" onClick={() => setMobileNavOpen(false)} />}
         <aside className={`hr-sidebar ${collapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
           <div className="hr-sidebar-head">
-            <span className="hr-sidebar-title">{activeMod.label}</span>
+            <span className="hr-sidebar-title">Quy trình 4 Tầng HR</span>
             <button type="button" className="hr-collapse-btn" onClick={() => setCollapsed(v => !v)} aria-label="Thu gọn menu">
               <Icon name={collapsed ? 'chevron-right' : 'chevron-left'} size={15} />
             </button>
           </div>
           <div className="hr-sidebar-search">
-            <input value={navFilter} onChange={e => setNavFilter(e.target.value)} placeholder={`Lọc trong ${activeMod.label}…`} />
+            <input value={navFilter} onChange={e => setNavFilter(e.target.value)} placeholder="Lọc chức năng & Master..." />
           </div>
-          <nav className="hr-subnav">
-            {visibleSubs.map(it => (
-              <NavLink key={it.to} to={it.to} end={it.end} onClick={() => setMobileNavOpen(false)} className={({ isActive }) => `hr-sublink ${isActive ? 'active' : ''}`}>
-                <Icon name={it.icon} size={15} /><span>{it.label}</span>
-                {it.tag && <span className="hr-sub-badge">{it.tag}</span>}
-              </NavLink>
+          <nav className="hr-subnav" aria-label="Quy trình 4 tầng MiniHR">
+            {visibleTiers.map(tier => (
+              <React.Fragment key={tier.id}>
+                <div className="hr-nav-group">{tier.tierTitle}</div>
+                {tier.items.map(it => (
+                  <NavLink key={it.to} to={it.to} end={it.end} onClick={() => setMobileNavOpen(false)} className={({ isActive }) => `hr-sublink ${isActive ? 'active' : ''}`}>
+                    <Icon name={it.icon} size={15} /><span>{it.label}</span>
+                    {it.tag && <span className="hr-sub-badge">{it.tag}</span>}
+                  </NavLink>
+                ))}
+              </React.Fragment>
             ))}
+            {visibleTiers.length === 0 && (
+              <div className="muted" style={{ padding: '12px 10px' }}>Không tìm thấy mục phù hợp.</div>
+            )}
           </nav>
           <div className="hr-sidebar-foot">
             <span>MiniHR Pro 2026</span><span className="mono" style={{ fontSize: 10.5, color: 'var(--brand)' }}>VN Payroll</span>
@@ -262,9 +274,20 @@ function ShellLayout({ externalRefresh = 0 }) {
 }
 
 function Dashboard() {
+  const navigate = useNavigate()
   const [d, setD] = useState(null)
   const [leaves, setLeaves] = useState([])
   const [attSum, setAttSum] = useState(null)
+  const [pipeStats, setPipeStats] = useState({
+    openReqs: 0,
+    candidatesCount: 0,
+    shiftsCount: 0,
+    overtimesTotal: 0,
+    payrollsCount: 0,
+    perfReviewsCount: 0,
+    pendingPerfCount: 0,
+    bhxhEmpCount: 0
+  })
   const [openLeave, setOpenLeave] = useState(null)
   const [msg, setMsg] = useState(null)
   const period = vnPeriodIso()
@@ -273,6 +296,38 @@ function Dashboard() {
     api.dashboard().then(r => setD(r.data)).catch(e => setMsg({ ok: false, text: e.message }))
     api.leaves(0).then(r => setLeaves(r.data || [])).catch(e => setMsg({ ok: false, text: e.message }))
     api.attSummary(period).then(r => setAttSum(r.data)).catch(e => setMsg({ ok: false, text: e.message }))
+
+    Promise.allSettled([
+      api.requisitions(),
+      api.candidates(),
+      api.shifts(),
+      api.overtimes({ page: 1, pageSize: 1 }),
+      api.payrolls(),
+      api.perfReviews(),
+      api.bhxhPitReport(period)
+    ]).then(([reqR, candR, shiftR, otR, payR, perfR, bhxhR]) => {
+      const val = (x) => (x.status === 'fulfilled' ? x.value?.data : null)
+      const reqs = val(reqR) || []
+      const cands = val(candR) || []
+      const shifts = val(shiftR) || []
+      const otData = val(otR)
+      const pays = Array.isArray(val(payR)) ? val(payR) : (val(payR)?.items || [])
+      const perfs = Array.isArray(val(perfR)) ? val(perfR) : (val(perfR)?.items || [])
+      const bhxhData = val(bhxhR)
+      const openReqs = Array.isArray(reqs) ? reqs.filter(x => x.status === 1 || x.status === 2).length : 0
+      const pendingPerfCount = Array.isArray(perfs) ? perfs.filter(x => x.status < 4).length : 0
+      const bhxhEmpCount = Array.isArray(bhxhData?.lines) ? bhxhData.lines.length : (bhxhData?.employeeCount ?? 0)
+      setPipeStats({
+        openReqs,
+        candidatesCount: Array.isArray(cands) ? cands.length : (cands?.totalCount ?? 0),
+        shiftsCount: Array.isArray(shifts) ? shifts.length : 0,
+        overtimesTotal: otData?.totalCount ?? (Array.isArray(otData) ? otData.length : 0),
+        payrollsCount: pays.length,
+        perfReviewsCount: perfs.length,
+        pendingPerfCount,
+        bhxhEmpCount
+      })
+    })
   }
   useEffect(() => { load() }, [])
 
@@ -295,6 +350,96 @@ function Dashboard() {
     } catch (e) { setMsg({ ok: false, text: e.message }) }
   }
 
+  const approvalPending = (d.pendingLeaves || 0) + (d.pendingOvertimes || 0)
+  const workflowSteps = [
+    {
+      id: 'b1',
+      stepNo: 1,
+      phase: 'input',
+      title: 'Tuyển dụng ATS & Hồ sơ Nhân sự/HĐLĐ',
+      subtitle: `${d.headcount} nhân sự chính thức · ${pipeStats.candidatesCount} ứng viên · ${pipeStats.openReqs} tin tuyển`,
+      role: 'HR',
+      count: d.headcount,
+      countLabel: 'nhân sự',
+      status: 'ok',
+      to: '/employees'
+    },
+    {
+      id: 'b2',
+      stepNo: 2,
+      phase: 'input',
+      title: 'Phân ca làm việc & Lịch Nghỉ lễ',
+      subtitle: `${pipeStats.shiftsCount} ca mẫu · Quy chuẩn 26 công/tháng & lịch lễ VN`,
+      role: 'HR',
+      count: pipeStats.shiftsCount,
+      countLabel: 'ca làm',
+      status: 'ok',
+      to: '/attendance'
+    },
+    {
+      id: 'b3',
+      stepNo: 3,
+      phase: 'process',
+      title: 'Chấm công, Giải trình & Đăng ký OT',
+      subtitle: `${attSum?.present || 0} lượt đúng giờ · ${pipeStats.overtimesTotal} phiếu làm thêm giờ`,
+      role: 'Nhân viên',
+      count: (attSum?.present || 0) + pipeStats.overtimesTotal,
+      countLabel: 'công/OT',
+      status: 'ok',
+      to: '/overtimes'
+    },
+    {
+      id: 'b4',
+      stepNo: 4,
+      phase: 'approve',
+      title: 'Duyệt Nghỉ phép & OT vượt trần',
+      subtitle: `${d.pendingLeaves || 0} đơn phép + ${d.pendingOvertimes || 0} đơn OT chờ duyệt C1/C2`,
+      role: 'Trưởng bộ phận',
+      count: approvalPending,
+      pendingCount: approvalPending,
+      countLabel: 'chờ duyệt',
+      status: approvalPending > 0 ? 'warn' : 'ok',
+      to: '/leaves'
+    },
+    {
+      id: 'b5',
+      stepNo: 5,
+      phase: 'finance',
+      title: 'Tính lương VN 2026 (BHXH/BHTN/TNCN)',
+      subtitle: `${pipeStats.payrollsCount} kỳ lương · Quỹ lương ${fmtMoney(d.payrollMonth)}`,
+      role: 'C&B',
+      count: pipeStats.payrollsCount,
+      countLabel: 'kỳ lương',
+      status: 'ok',
+      to: '/payrolls'
+    },
+    {
+      id: 'b6',
+      stepNo: 6,
+      phase: 'approve',
+      title: 'Đánh giá OKR & Duyệt Bảng lương UNC',
+      subtitle: `${pipeStats.perfReviewsCount} phiếu OKR (${pipeStats.pendingPerfCount} đang hiệu chuẩn)`,
+      role: 'Giám đốc',
+      count: pipeStats.perfReviewsCount,
+      pendingCount: pipeStats.pendingPerfCount,
+      countLabel: 'hồ sơ OKR',
+      status: pipeStats.pendingPerfCount > 0 ? 'warn' : 'ok',
+      to: '/performance'
+    },
+    {
+      id: 'b7',
+      stepNo: 7,
+      phase: 'done',
+      title: 'Báo cáo D02-LT, 05/KK-TNCN & Quỹ lương',
+      subtitle: `Quyết toán ${pipeStats.bhxhEmpCount || d.headcount} lao động · CTC & BHXH/TNCN`,
+      role: 'Kế toán',
+      count: pipeStats.bhxhEmpCount || d.headcount,
+      countLabel: 'hồ sơ thuế',
+      status: 'ok',
+      to: '/reports/bhxh-pit'
+    }
+  ]
+
   return (
     <>
       <div className="toolbar">
@@ -304,6 +449,13 @@ function Dashboard() {
         <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
         <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
       </div>
+      <VinaWorkflowMap
+        title="Luồng Nhân sự & Tiền lương VN 2026 (7 Bước Đầu – Cuối)"
+        subtitle="Từ Tuyển dụng ATS & Phân ca → Chấm công / OT → Phê duyệt C1/C2 → Tính lương BHXH/TNCN 2026 → Báo cáo D02-LT & 05/KK-TNCN."
+        steps={workflowSteps}
+        activeStepId={approvalPending > 0 ? 'b4' : 'b5'}
+        onSelectStep={(step) => step?.to && navigate(step.to)}
+      />
       <Flash msg={msg} onClose={() => setMsg(null)} />
       <div className="kpi-grid">
         <div className="kpi"><div className="kpi-top"><span className="kpi-label">Quân số đang làm</span><span className="kpi-icon"><Icon name="users" /></span></div>
@@ -654,6 +806,7 @@ export default function App() {
       <VinaCopilotDrawer
         botName="HrCopilot"
         roleLabel="C&B · Tuyển dụng · Nhân viên"
+        providerLabel="Gemini 3.5 Flash AI"
         suggestedPrompts={[
           'Kiểm tra phép năm của nhân viên NV0002',
           'Tính thử lương NET/GROSS mức lương 25 triệu 1 người phụ thuộc',
