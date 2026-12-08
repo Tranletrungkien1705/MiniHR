@@ -1,0 +1,431 @@
+import React, { useEffect, useState } from 'react'
+import { api, fmtMoney, fmtDate } from '../api'
+import { Badge, DataTablePager, DetailDrawer, Field, Flash, Modal } from '../components/EnterprisePrimitives'
+
+function OrgTreeBranch({ node, onSelect, level = 0 }) {
+  const budget = node.budgetHeadcount || node.headcount || 1
+  const pct = Math.min(100, Math.round((node.headcount / Math.max(1, budget)) * 100))
+  const overBudget = node.budgetHeadcount > 0 && node.headcount > node.budgetHeadcount
+  return (
+    <div className="hr-org-node">
+      <div className="hr-org-card" onClick={() => onSelect(node)}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 220 }}>
+          <span className="hr-hbar-code">{node.code}</span>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 13.5 }}>{node.name}</div>
+            <div className="muted" style={{ fontSize: 11.5 }}>
+              Trưởng BP: <b>{node.managerName || 'Chưa gán'}</b> · CC: <span className="mono">{node.costCenterCode || `CC-${node.code}`}</span>
+            </div>
+          </div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
+          <div style={{ minWidth: 140 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, marginBottom: 4 }}>
+              <span className="muted">Quân số / Định biên</span>
+              <b className="tnum" style={{ color: overBudget ? 'var(--err)' : 'var(--brand)' }}>{node.headcount} / {node.budgetHeadcount || '—'}</b>
+            </div>
+            <div className="hr-progress"><div className="hr-progress-bar" style={{ width: `${pct}%`, background: overBudget ? 'var(--err)' : 'var(--brand)' }} /></div>
+          </div>
+          <div style={{ textAlign: 'right', minWidth: 120 }}>
+            <div className="muted" style={{ fontSize: 11 }}>Quỹ lương / CTC</div>
+            <div className="tnum" style={{ fontWeight: 700, color: 'var(--text)' }}>{fmtMoney(node.payrollCost)}</div>
+          </div>
+        </div>
+      </div>
+      {node.children?.length > 0 && (
+        <div className="hr-org-children">
+          {node.children.map(ch => <OrgTreeBranch key={ch.id} node={ch} onSelect={onSelect} level={level + 1} />)}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function OrgChartView({ onDeptClick }) {
+  const [tree, setTree] = useState([])
+  const [sel, setSel] = useState(null)
+  const [selEmps, setSelEmps] = useState([])
+  const [msg, setMsg] = useState(null)
+  const load = () => api.deptTree().then(r => setTree(r.data || [])).catch(e => setMsg({ ok: false, text: e.message }))
+  useEffect(() => { load() }, [])
+
+  const handleClick = (d) => {
+    if (onDeptClick) { onDeptClick(d); return }
+    setSel(d)
+    api.employees({ deptId: d.id }).then(r => setSelEmps(r.data || [])).catch(e => setMsg({ ok: false, text: e.message }))
+  }
+
+  return (
+    <>
+      <div className="toolbar">
+        <div>
+          <h1>Sơ đồ Tổ chức & Định biên Nhân sự</h1>
+          <div className="muted">Cây phân cấp phòng ban, người phụ trách, định biên quân số và chi phí lương theo Cost Center.</div>
+        </div>
+        <div className="sp" />
+        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
+        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
+        <button type="button" className="btn ghost sm" onClick={load}>Làm mới</button>
+      </div>
+      <Flash msg={msg} onClose={() => setMsg(null)} />
+      <div className="card">
+        <div className="hr-org-tree">
+          {tree.map(root => <OrgTreeBranch key={root.id} node={root} onSelect={handleClick} />)}
+          {tree.length === 0 && <div className="muted center" style={{ padding: 24 }}>Chưa có cây phòng ban.</div>}
+        </div>
+      </div>
+      <DetailDrawer open={Boolean(sel)} onClose={() => setSel(null)} badge={sel && <span className="detail-code-pill">{sel.code}</span>}
+        title={sel?.name || ''} subtitle={sel ? `Trưởng BP: ${sel.managerName || 'Chưa gán'} · Cost Center: ${sel.costCenterCode || '—'}` : ''}
+        footer={<button type="button" className="btn gray sm" onClick={() => setSel(null)}>Đóng</button>}>
+        {sel && (
+          <>
+            <div className="detail-section">
+              <div className="detail-section-head">Thông số Định biên &amp; Quỹ lương</div>
+              <div className="detail-kv-grid">
+                <div className="detail-kv"><div className="detail-kv-label">Quân số / Định biên</div><div className="detail-kv-val tnum">{sel.headcount} / {sel.budgetHeadcount || '—'}</div></div>
+                <div className="detail-kv"><div className="detail-kv-label">Tổng chi phí CTC</div><div className="detail-kv-val tnum">{fmtMoney(sel.payrollCost)}</div></div>
+              </div>
+            </div>
+            <div className="detail-section">
+              <div className="detail-section-head">Nhân sự trực thuộc ({selEmps.length})</div>
+              <div className="table-wrap" style={{ border: 'none' }}>
+                <table><tbody>
+                  {selEmps.map(e => <tr key={e.id}><td className="mono">{e.code}</td><td><b>{e.fullName}</b><div className="muted">{e.position || '—'}</div></td><td className="right"><Badge text={e.statusText} css={e.statusCss} /></td></tr>)}
+                  {selEmps.length === 0 && <tr><td className="muted center" style={{ padding: 16 }}>Chưa có nhân viên trực thuộc.</td></tr>}
+                </tbody></table>
+              </div>
+            </div>
+          </>
+        )}
+      </DetailDrawer>
+    </>
+  )
+}
+
+export function Departments({ initialTab = 'list' }) {
+  const [tab, setTab] = useState(initialTab)
+  const [rows, setRows] = useState([])
+  const [allDepts, setAllDepts] = useState([])
+  const [emps, setEmps] = useState([])
+  const [q, setQ] = useState('')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(15)
+  const [totalCount, setTotalCount] = useState(0)
+  const [f, setF] = useState({ name: '', code: '', parentDepartmentId: '', managerEmployeeId: '', costCenterCode: '', budgetHeadcount: 4 })
+  const [msg, setMsg] = useState(null)
+  const [openDept, setOpenDept] = useState(null)
+  const [deptEmps, setDeptEmps] = useState([])
+  const [editDept, setEditDept] = useState(null)
+
+  const load = (p = page, ps = pageSize) => {
+    api.departments({ q, page: p, pageSize: ps }).then(r => {
+      const d = r.data
+      if (d?.items) { setRows(d.items); setTotalCount(d.totalCount); setPage(d.page) }
+      else { setRows(d || []); setTotalCount((d || []).length) }
+    }).catch(e => setMsg({ ok: false, text: e.message }))
+  }
+
+  const loadRefs = () => {
+    api.departments().then(r => setAllDepts(r.data || [])).catch(e => setMsg({ ok: false, text: e.message }))
+    api.employees().then(r => setEmps(r.data || [])).catch(e => setMsg({ ok: false, text: e.message }))
+  }
+
+  useEffect(() => { load(page, pageSize) }, [page, pageSize])
+  useEffect(() => { loadRefs() }, [])
+
+  const add = async () => {
+    try {
+      if (!f.name.trim()) { setMsg({ ok: false, text: 'Cần nhập tên phòng ban.' }); return }
+      await api.createDept({
+        name: f.name,
+        code: f.code,
+        parentDepartmentId: f.parentDepartmentId ? Number(f.parentDepartmentId) : null,
+        managerEmployeeId: f.managerEmployeeId ? Number(f.managerEmployeeId) : null,
+        costCenterCode: f.costCenterCode || null,
+        budgetHeadcount: Number(f.budgetHeadcount || 0)
+      })
+      setF({ name: '', code: '', parentDepartmentId: '', managerEmployeeId: '', costCenterCode: '', budgetHeadcount: 4 })
+      setMsg({ ok: true, text: 'Đã thêm phòng ban mới.' })
+      load(1, pageSize)
+      loadRefs()
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  const openDrawer = async (d) => {
+    setOpenDept(d)
+    setEditDept({
+      id: d.id, code: d.code, name: d.name,
+      parentDepartmentId: d.parentDepartmentId || '',
+      managerEmployeeId: d.managerEmployeeId || '',
+      costCenterCode: d.costCenterCode || '',
+      budgetHeadcount: d.budgetHeadcount || 0
+    })
+    try {
+      const r = await api.employees({ deptId: d.id })
+      setDeptEmps(r.data || [])
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  const saveEdit = async () => {
+    try {
+      await api.updateDept(editDept.id, {
+        code: editDept.code, name: editDept.name,
+        parentDepartmentId: editDept.parentDepartmentId ? Number(editDept.parentDepartmentId) : null,
+        managerEmployeeId: editDept.managerEmployeeId ? Number(editDept.managerEmployeeId) : null,
+        costCenterCode: editDept.costCenterCode,
+        budgetHeadcount: Number(editDept.budgetHeadcount || 0)
+      })
+      setMsg({ ok: true, text: 'Đã cập nhật phòng ban.' })
+      setOpenDept(null)
+      load(page, pageSize)
+      loadRefs()
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  const removeDept = async (d) => {
+    if (!window.confirm(`Xóa phòng ban ${d.code} — ${d.name}?`)) return
+    try {
+      const r = await api.deleteDept(d.id)
+      setMsg({ ok: true, text: r.data.msg })
+      setOpenDept(null)
+      load(1, pageSize)
+      loadRefs()
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  return (
+    <>
+      <div className="toolbar">
+        <div>
+          <h1>Phòng ban & Sơ đồ Tổ chức</h1>
+          <div className="muted">Quản lý cơ cấu phòng ban, người phụ trách, định biên quân số và Cost Center kế toán.</div>
+        </div>
+        <div className="sp" />
+        <input style={{ maxWidth: 200 }} placeholder="Tìm mã / tên / CC…" value={q} onChange={e => setQ(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && load(1, pageSize)} />
+        <button type="button" className="btn ghost sm" onClick={() => load(1, pageSize)}>Tìm</button>
+        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
+        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
+      </div>
+
+      <div className="hr-tabs">
+        <button type="button" className={`hr-tab ${tab === 'list' ? 'active' : ''}`} onClick={() => setTab('list')}>Danh sách Phòng ban</button>
+        <button type="button" className={`hr-tab ${tab === 'tree' ? 'active' : ''}`} onClick={() => setTab('tree')}>Sơ đồ Tổ chức (Org Chart)</button>
+      </div>
+
+      <Flash msg={msg} onClose={() => setMsg(null)} />
+
+      {tab === 'tree' ? (
+        <OrgChartView onDeptClick={openDrawer} />
+      ) : (
+        <>
+          <div className="card">
+            <div className="form-grid" style={{ alignItems: 'end' }}>
+              <Field label="Mã bộ phận"><input value={f.code} onChange={e => setF({ ...f, code: e.target.value })} placeholder="VD: MKT" /></Field>
+              <Field label="Tên phòng ban *"><input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} placeholder="VD: Truyền thông" /></Field>
+              <Field label="Trực thuộc (Cha)">
+                <select value={f.parentDepartmentId} onChange={e => setF({ ...f, parentDepartmentId: e.target.value })}>
+                  <option value="">— Cấp gốc —</option>
+                  {allDepts.map(d => <option key={d.id} value={d.id}>{d.code} · {d.name}</option>)}
+                </select>
+              </Field>
+              <Field label="Trưởng bộ phận">
+                <select value={f.managerEmployeeId} onChange={e => setF({ ...f, managerEmployeeId: e.target.value })}>
+                  <option value="">— Chưa gán —</option>
+                  {emps.map(e => <option key={e.id} value={e.id}>{e.code} · {e.fullName}</option>)}
+                </select>
+              </Field>
+              <Field label="Định biên"><input type="number" value={f.budgetHeadcount} onChange={e => setF({ ...f, budgetHeadcount: e.target.value })} /></Field>
+              <div><button type="button" className="btn" onClick={add} style={{ width: '100%' }}>+ Thêm phòng ban</button></div>
+            </div>
+          </div>
+
+          <div className="card" style={{ padding: 0 }}>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mã</th><th>Tên phòng ban</th><th>Phòng ban cha</th><th>Trưởng BP</th><th>Cost Center</th>
+                    <th className="right">Quân số / ĐB</th><th className="right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map(d => (
+                    <tr key={d.id} className="clickable" onClick={() => openDrawer(d)}>
+                      <td className="mono"><b>{d.code}</b></td>
+                      <td><b>{d.name}</b></td>
+                      <td className="muted">{d.parentDeptName || '—'}</td>
+                      <td>{d.managerName || '—'}</td>
+                      <td className="mono">{d.costCenterCode || `CC-${d.code}`}</td>
+                      <td className="right tnum"><b>{d.headcount}</b> / {d.budgetHeadcount || '—'}</td>
+                      <td className="right" onClick={ev => ev.stopPropagation()}>
+                        <div style={{ display: 'inline-flex', gap: 6 }}>
+                          <button type="button" className="btn xs ghost" onClick={() => openDrawer(d)}>Sửa</button>
+                          <button type="button" className="btn xs danger" onClick={() => removeDept(d)}>Xóa</button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {rows.length === 0 && <tr><td colSpan={7} className="muted center" style={{ padding: 24 }}>Chưa có phòng ban phù hợp.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+            <DataTablePager page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage}
+              onPageSizeChange={ps => { setPageSize(ps); setPage(1) }} />
+          </div>
+        </>
+      )}
+
+      <DetailDrawer open={Boolean(openDept)} onClose={() => setOpenDept(null)}
+        badge={openDept && <span className="detail-code-pill">{openDept.code}</span>}
+        title={openDept?.name || ''} subtitle={openDept ? `${openDept.headcount} nhân sự · Cost Center ${openDept.costCenterCode || ''}` : ''}
+        footer={openDept && (
+          <>
+            <button type="button" className="btn danger sm" onClick={() => removeDept(openDept)}>Xóa phòng ban</button>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="btn gray sm" onClick={() => setOpenDept(null)}>Đóng</button>
+              <button type="button" className="btn sm" onClick={saveEdit}>Lưu cập nhật</button>
+            </div>
+          </>
+        )}>
+        {editDept && (
+          <div className="detail-section">
+            <div className="detail-section-head">Thông tin & Định biên Phòng ban</div>
+            <div style={{ padding: 14 }} className="form-grid">
+              <Field label="Mã PB"><input value={editDept.code} onChange={e => setEditDept({ ...editDept, code: e.target.value })} /></Field>
+              <Field label="Tên phòng ban"><input value={editDept.name} onChange={e => setEditDept({ ...editDept, name: e.target.value })} /></Field>
+              <Field label="Trực thuộc">
+                <select value={editDept.parentDepartmentId} onChange={e => setEditDept({ ...editDept, parentDepartmentId: e.target.value })}>
+                  <option value="">— Cấp gốc —</option>
+                  {allDepts.filter(x => x.id !== editDept.id).map(d => <option key={d.id} value={d.id}>{d.code} · {d.name}</option>)}
+                </select>
+              </Field>
+              <Field label="Trưởng bộ phận">
+                <select value={editDept.managerEmployeeId} onChange={e => setEditDept({ ...editDept, managerEmployeeId: e.target.value })}>
+                  <option value="">— Chưa gán —</option>
+                  {emps.map(e => <option key={e.id} value={e.id}>{e.code} · {e.fullName}</option>)}
+                </select>
+              </Field>
+              <Field label="Cost Center"><input value={editDept.costCenterCode} onChange={e => setEditDept({ ...editDept, costCenterCode: e.target.value })} /></Field>
+              <Field label="Định biên quân số"><input type="number" value={editDept.budgetHeadcount} onChange={e => setEditDept({ ...editDept, budgetHeadcount: e.target.value })} /></Field>
+            </div>
+          </div>
+        )}
+        <div className="detail-section">
+          <div className="detail-section-head">Nhân sự trực thuộc ({deptEmps.length})</div>
+          <div className="table-wrap" style={{ border: 'none' }}>
+            <table><tbody>
+              {deptEmps.map(e => <tr key={e.id}><td className="mono">{e.code}</td><td><b>{e.fullName}</b><div className="muted">{e.position || '—'}</div></td><td className="right"><Badge text={e.statusText} css={e.statusCss} /></td></tr>)}
+              {deptEmps.length === 0 && <tr><td className="muted center" style={{ padding: 16 }}>Chưa có nhân viên trong phòng ban này.</td></tr>}
+            </tbody></table>
+          </div>
+        </div>
+      </DetailDrawer>
+    </>
+  )
+}
+
+export function OrgsPage({ onOrgSwitched }) {
+  const [items, setItems] = useState([])
+  const [name, setName] = useState('')
+  const [editItem, setEditItem] = useState(null)
+  const [msg, setMsg] = useState(null)
+
+  const load = () => api.orgs().then(r => setItems(r.data?.items || [])).catch(e => setMsg({ ok: false, text: e.message }))
+  useEffect(() => { load() }, [])
+
+  const create = async (switchTo = true) => {
+    if (!name.trim()) { setMsg({ ok: false, text: 'Cần nhập tên đơn vị / pháp nhân.' }); return }
+    try {
+      const r = await api.createOrg({ name: name.trim(), switchTo })
+      setName('')
+      setMsg({ ok: true, text: `Đã tạo đơn vị "${r.data.name}"` + (switchTo ? ' và chuyển sang đơn vị mới.' : '.') })
+      await load()
+      if (switchTo && onOrgSwitched) onOrgSwitched()
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  const switchOrg = async (org) => {
+    try {
+      await api.switchOrg({ orgId: org.id })
+      setMsg({ ok: true, text: `Đã chuyển sang đơn vị "${org.Name || org.name}".` })
+      await load()
+      if (onOrgSwitched) onOrgSwitched()
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  const resetDefault = async () => {
+    try {
+      await api.resetOrg()
+      setMsg({ ok: true, text: 'Đã khôi phục đơn vị mặc định VinaCore HR.' })
+      await load()
+      if (onOrgSwitched) onOrgSwitched()
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  const saveEdit = async () => {
+    try {
+      await api.updateOrg(editItem.id, { name: editItem.name })
+      setEditItem(null)
+      setMsg({ ok: true, text: 'Đã cập nhật tên đơn vị.' })
+      await load()
+      if (onOrgSwitched) onOrgSwitched()
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  return (
+    <>
+      <div className="toolbar">
+        <div>
+          <h1>Quản lý Đơn vị & Chuyển đổi Pháp nhân (Multi-Tenant)</h1>
+          <div className="muted">Tạo công ty / chi nhánh hạch toán độc lập và chuyển đổi tức thì giữa các đơn vị.</div>
+        </div>
+        <div className="sp" />
+        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
+        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
+        <button type="button" className="btn ghost sm" onClick={resetDefault}>Về đơn vị mặc định</button>
+      </div>
+      <Flash msg={msg} onClose={() => setMsg(null)} />
+
+      <div className="card">
+        <div className="form-grid" style={{ alignItems: 'end' }}>
+          <Field label="Tên đơn vị / pháp nhân mới *">
+            <input value={name} onChange={e => setName(e.target.value)} placeholder="VD: Chi nhánh Miền Bắc - Công ty ABC" />
+          </Field>
+          <div><button type="button" className="btn" onClick={() => create(true)} style={{ width: '100%' }}>+ Tạo & Chuyển sang đơn vị mới</button></div>
+        </div>
+      </div>
+
+      <div className="card" style={{ padding: 0 }}>
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Tên đơn vị</th><th>Tenant Key</th><th>Ngày tạo</th><th>Trạng thái</th><th className="right">Thao tác</th></tr></thead>
+            <tbody>
+              {items.map(o => (
+                <tr key={o.id}>
+                  <td><b>{o.name}</b></td>
+                  <td className="mono">{o.apiKey}</td>
+                  <td>{fmtDate(o.createdAt)}</td>
+                  <td>{o.current ? <Badge text="Đang chọn" css="success" /> : <Badge text="Khả dụng" css="secondary" />}</td>
+                  <td className="right">
+                    <div style={{ display: 'inline-flex', gap: 6 }}>
+                      {!o.current && <button type="button" className="btn xs" onClick={() => switchOrg(o)}>Chuyển sang</button>}
+                      <button type="button" className="btn xs ghost" onClick={() => setEditItem({ id: o.id, name: o.name })}>Đổi tên</button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {editItem && (
+        <Modal title="Cập nhật tên đơn vị" onClose={() => setEditItem(null)}
+          footer={<><button type="button" className="btn gray sm" onClick={() => setEditItem(null)}>Hủy</button><button type="button" className="btn sm" onClick={saveEdit}>Lưu</button></>}>
+          <Field label="Tên đơn vị"><input value={editItem.name} onChange={e => setEditItem({ ...editItem, name: e.target.value })} /></Field>
+        </Modal>
+      )}
+    </>
+  )
+}

@@ -1,3 +1,5 @@
+using System.Text;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using MiniHR.Data;
 using MiniHR.Models;
@@ -22,17 +24,72 @@ builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<IHrService, HrService>();
 builder.Services.AddScoped<IHrExportService, HrExportService>();
 builder.Services.AddFleetObs();
-builder.Services.AddControllersWithViews();
+builder.Services.AddControllers();
 
 var app = builder.Build();
-using (var scope = app.Services.CreateScope())
+var fwdOpts = new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+};
+fwdOpts.KnownNetworks.Clear();
+fwdOpts.KnownProxies.Clear();
+app.UseForwardedHeaders(fwdOpts);
+
+var isPostgres = DbUtil.IsPostgres(conn);
+var seedState = "pending";
+string? seedError = null;
+if (isPostgres)
+{
+    app.Lifetime.ApplicationStarted.Register(() =>
+    {
+        _ = Task.Run(async () =>
+        {
+            seedState = "running";
+            for (var attempt = 1; attempt <= 4; attempt++)
+            {
+                try
+                {
+                    using var scope = app.Services.CreateScope();
+                    await Seeder.SeedAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+                    seedState = "ok";
+                    seedError = null;
+                    Log.Information("MiniHR Postgres seed completed on attempt {Attempt}", attempt);
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    var inner = ex.InnerException ?? ex;
+                    seedState = $"error_attempt_{attempt}";
+                    seedError = inner is Npgsql.PostgresException pg
+                        ? $"PG {pg.SqlState} table={pg.TableName} col={pg.ColumnName} constraint={pg.ConstraintName}: {pg.MessageText}"
+                        : $"{inner.GetType().Name}: {(inner.Message.Length > 180 ? inner.Message[..180] : inner.Message)}";
+                    Log.Error(ex, "MiniHR Postgres seed failed (attempt {Attempt}/4)", attempt);
+                    if (attempt < 4) await Task.Delay(TimeSpan.FromSeconds(attempt * 3));
+                }
+            }
+        });
+    });
+}
+else
+{
+    using var scope = app.Services.CreateScope();
     await Seeder.SeedAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+    seedState = "ok";
+}
 
 app.UseFleetObs();
 FleetObs.ReportLicense(Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com", "minihr");
 
 app.Use(async (ctx, next) =>
 {
+    if (ctx.Request.Path.StartsWithSegments("/healthz") ||
+        ctx.Request.Path.StartsWithSegments("/api/seed-status") ||
+        ctx.Request.Path.StartsWithSegments("/favicon.ico"))
+    {
+        await next();
+        return;
+    }
+
     var key = ctx.Request.Headers["X-Api-Key"].FirstOrDefault();
     if (string.IsNullOrWhiteSpace(key)) ctx.Request.Cookies.TryGetValue(TenantContext.CookieName, out key);
     if (!string.IsNullOrWhiteSpace(key))
@@ -45,15 +102,22 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
+app.MapGet("/favicon.ico", () =>
+{
+    const string svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='#00703c'/><text x='16' y='21' text-anchor='middle' fill='white' font-family='sans-serif' font-size='14' font-weight='bold'>MH</text></svg>";
+    return Results.Bytes(Encoding.UTF8.GetBytes(svg), "image/svg+xml");
+});
+
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.MapGet("/healthz", () => "ok");
+app.MapGet("/api/seed-status", () => Results.Ok(new { app = "minihr", provider = isPostgres ? "postgres" : "sqlite", seedState, seedError }));
 app.MapGet("/api/headcount", async (IHrService svc) => Results.Ok(new { headcount = (await svc.DashboardAsync()).Headcount }));
 
 app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
 {
     if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cần Name." });
-    var org = new Org { Name = dto.Name.Trim(), ApiKey = "hr_" + Guid.NewGuid().ToString("N") };
+    var org = new Org { Name = dto.Name.Trim(), ApiKey = "hr_" + Guid.NewGuid().ToString("N"), CreatedAt = VnTime.Now };
     db.Orgs.Add(org); await db.SaveChangesAsync();
     return Results.Ok(new { orgId = org.Id, apiKey = org.ApiKey });
 });
@@ -69,14 +133,15 @@ app.MapPost("/api/import/departments", async (List<ImportDeptDto> rows, AppDbCon
     {
         if (string.IsNullOrWhiteSpace(row.Code)) { skipped++; continue; }
         if (existCodes.Contains(row.Code.Trim())) { skipped++; continue; }
-        db.Departments.Add(new Department { OrgId = orgId, Code = row.Code.Trim(), Name = row.Name?.Trim() ?? row.Code.Trim() });
-        existCodes.Add(row.Code.Trim()); added++;
+        var code = row.Code.Trim();
+        db.Departments.Add(new Department { OrgId = orgId, Code = code, Name = row.Name?.Trim() ?? code, CostCenterCode = $"CC-{code}" });
+        existCodes.Add(code); added++;
     }
     await db.SaveChangesAsync();
     return Results.Ok(new { added, skipped, total = added + skipped });
 });
 
-// Import nhân viên thật từ Mst_SalesMan (dedupe theo Code)
+// Import nhân viên thật (dedupe theo Code)
 app.MapPost("/api/import/employees", async (List<ImportEmpDto> rows, AppDbContext db, ITenantContext tc) =>
 {
     if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "Không có dữ liệu." });
@@ -97,7 +162,8 @@ app.MapPost("/api/import/employees", async (List<ImportEmpDto> rows, AppDbContex
         {
             OrgId = orgId, Code = row.Code.Trim(), FullName = row.FullName?.Trim() ?? row.Code.Trim(),
             Position = row.Position, DepartmentId = deptId, Phone = row.Phone, Email = row.Email,
-            JoinDate = row.JoinDate ?? DateTime.Today, BaseSalary = row.BaseSalary,
+            JoinDate = row.JoinDate ?? VnTime.Today, BaseSalary = row.BaseSalary,
+            InsuranceSalary = row.BaseSalary,
             Status = EmpStatus.Active
         });
         existCodes.Add(row.Code.Trim()); added++;
@@ -106,10 +172,12 @@ app.MapPost("/api/import/employees", async (List<ImportEmpDto> rows, AppDbContex
     return Results.Ok(new { added, skipped, total = added + skipped });
 });
 
-app.MapControllerRoute(name: "default", pattern: "{controller=Home}/{action=Index}/{id?}");
+app.MapControllers();
 app.MapFallbackToFile("index.html");
 app.Run();
 
 record RegisterOrgDto(string Name);
 record ImportDeptDto(string? Code, string? Name);
 record ImportEmpDto(string? Code, string? FullName, string? Position, string? DeptCode, string? Phone, string? Email, DateTime? JoinDate, decimal BaseSalary);
+
+public partial class Program { }

@@ -1,5 +1,35 @@
 import React, { useEffect, useMemo, useState } from 'react'
 
+export function Badge({ text, css }) {
+  return <span className={`badge ${css || 'secondary'}`}>{text}</span>
+}
+
+export function Flash({ msg, onClose }) {
+  if (!msg) return null
+  return (
+    <div className={`flash ${msg.ok ? 'ok' : 'err'}`}>
+      <span>{msg.text}</span>
+      {onClose && <button type="button" className="btn xs gray" onClick={onClose}>×</button>}
+    </div>
+  )
+}
+
+export function Modal({ title, onClose, wide, children, footer }) {
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <div className="modal" style={wide ? { maxWidth: 760 } : undefined} onClick={e => e.stopPropagation()}>
+        <div className="modal-head"><h2>{title}</h2><button type="button" className="btn gray xs" onClick={onClose}>Đóng</button></div>
+        <div className="modal-body">{children}</div>
+        {footer && <div className="modal-foot">{footer}</div>}
+      </div>
+    </div>
+  )
+}
+
+export function Field({ label, children }) {
+  return <div><label>{label}</label>{children}</div>
+}
+
 export function Icon({ name, size = 16 }) {
   const props = {
     width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
@@ -10,15 +40,46 @@ export function Icon({ name, size = 16 }) {
     case 'dashboard': return <svg {...props}><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
     case 'users':     return <svg {...props}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
     case 'building':  return <svg {...props}><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01"/><path d="M16 6h.01"/><path d="M12 6h.01"/><path d="M12 10h.01"/></svg>
+    case 'tree':      return <svg {...props}><rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="17" width="6" height="5" rx="1"/><rect x="16" y="17" width="6" height="5" rx="1"/><path d="M12 7v4"/><path d="M5 17v-3a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3"/></svg>
     case 'clock':     return <svg {...props}><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
     case 'calendar':  return <svg {...props}><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
     case 'finance':   return <svg {...props}><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/></svg>
+    case 'award':     return <svg {...props}><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg>
+    case 'chart':     return <svg {...props}><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+    case 'layers':    return <svg {...props}><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
     case 'search':    return <svg {...props}><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
     case 'external':  return <svg {...props}><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
     case 'chevron-left':  return <svg {...props}><polyline points="15 18 9 12 15 6"/></svg>
     case 'chevron-right': return <svg {...props}><polyline points="9 18 15 12 9 6"/></svg>
     default:          return <svg {...props}><circle cx="12" cy="12" r="9"/><path d="M12 8v4l2.5 2.5"/></svg>
   }
+}
+
+export function HorizontalBarChart({ data = [], color = 'var(--brand)', valueFmt = v => v.toLocaleString('vi-VN'), unit = 'NV' }) {
+  const max = Math.max(1, ...data.map(d => Number(d.value) || 0))
+  const total = data.reduce((a, b) => a + (Number(b.value) || 0), 0) || 1
+  if (!data.length) return <div className="muted center" style={{ padding: 20 }}>Chưa có dữ liệu.</div>
+  return (
+    <div className="hr-hbar-list">
+      {data.map((d, idx) => {
+        const val = Number(d.value) || 0
+        const widthPct = Math.max(val > 0 ? 4 : 0, Math.round((val / max) * 1000) / 10)
+        const sharePct = ((val / total) * 100).toFixed(1)
+        return (
+          <div key={idx} className="hr-hbar-row" title={`${d.code ? `[${d.code}] ` : ''}${d.label}: ${valueFmt(val)} (${sharePct}%)`}>
+            <div className="hr-hbar-label">
+              {d.code && <span className="hr-hbar-code">{d.code}</span>}
+              <span className="hr-hbar-name">{d.label}</span>
+            </div>
+            <div className="hr-hbar-track">
+              <div className="hr-hbar-fill" style={{ width: `${widthPct}%`, background: d.color || color }} />
+            </div>
+            <div className="hr-hbar-val tnum">{valueFmt(val)}{unit ? ` ${unit}` : ''} · {sharePct}%</div>
+          </div>
+        )
+      })}
+    </div>
+  )
 }
 
 export function EnterpriseBarChart({ data = [], height = 215, color = 'var(--brand)', valueFmt = v => v.toLocaleString('vi-VN') }) {
@@ -95,6 +156,38 @@ export function EnterpriseDonutChart({ slices = [], size = 164, centerLabel = 'T
   )
 }
 
+export function DataTablePager({ page = 1, pageSize = 15, totalCount = 0, onPageChange, onPageSizeChange }) {
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize))
+  const curPage = Math.min(Math.max(1, page), totalPages)
+  const pages = []
+  const start = Math.max(1, curPage - 2)
+  const end = Math.min(totalPages, start + 4)
+  for (let p = Math.max(1, end - 4); p <= end; p++) pages.push(p)
+
+  return (
+    <div className="hr-pager">
+      <div className="hr-pager-info tnum">
+        Trang <b>{curPage}</b> / {totalPages} · Tổng <b>{totalCount}</b> bản ghi
+      </div>
+      <div className="hr-pager-controls">
+        <select className="hr-pager-select" value={pageSize} aria-label="Số dòng mỗi trang"
+          onChange={e => onPageSizeChange(Number(e.target.value))}>
+          <option value={15}>15 / trang</option>
+          <option value={25}>25 / trang</option>
+          <option value={50}>50 / trang</option>
+        </select>
+        <button type="button" className="hr-page-btn" disabled={curPage <= 1} onClick={() => onPageChange(1)} title="Trang đầu">«</button>
+        <button type="button" className="hr-page-btn" disabled={curPage <= 1} onClick={() => onPageChange(curPage - 1)} title="Trang trước">‹</button>
+        {pages.map(p => (
+          <button key={p} type="button" className={`hr-page-btn ${p === curPage ? 'active' : ''}`} onClick={() => onPageChange(p)}>{p}</button>
+        ))}
+        <button type="button" className="hr-page-btn" disabled={curPage >= totalPages} onClick={() => onPageChange(curPage + 1)} title="Trang sau">›</button>
+        <button type="button" className="hr-page-btn" disabled={curPage >= totalPages} onClick={() => onPageChange(totalPages)} title="Trang cuối">»</button>
+      </div>
+    </div>
+  )
+}
+
 export function WorkflowStepper({ steps = [], currentIdx = 0 }) {
   return (
     <div className="stepper">
@@ -125,7 +218,7 @@ export function CommandPalette({ open, onClose, items = [], onNavigate }) {
     <div className="modal-bg top" onClick={onClose}>
       <div className="modal cmd-modal" onClick={e => e.stopPropagation()}>
         <input autoFocus className="cmd-input" value={q} onChange={e => setQ(e.target.value)}
-          placeholder="Tìm nhanh màn hình nhân sự, chấm công, bảng lương… (Esc)" />
+          placeholder="Tìm nhanh màn hình nhân sự, OT, hoa hồng, bảng lương… (Esc)" />
         <div className="cmd-list">
           {filtered.length === 0 && <div className="muted center" style={{ padding: 20 }}>Không có kết quả phù hợp.</div>}
           {filtered.map((it, idx) => (

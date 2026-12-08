@@ -1,0 +1,556 @@
+import React, { useEffect, useState } from 'react'
+import { api, fmtDate, fmtMoney, LEAVETYPES, LEAVESESSIONS, LSTATUS, OTTYPES, OTSTATUS, vnPeriodIso, vnTodayIso } from '../api'
+import { Badge, DataTablePager, DetailDrawer, Field, Flash, Icon, Modal, WorkflowStepper } from '../components/EnterprisePrimitives'
+
+export function Attendance() {
+  const [emps, setEmps] = useState([])
+  const [empTotal, setEmpTotal] = useState(0)
+  const [empPage, setEmpPage] = useState(1)
+  const [empPageSize, setEmpPageSize] = useState(15)
+  const [attAll, setAttAll] = useState([])
+  const [attLog, setAttLog] = useState([])
+  const [attTotal, setAttTotal] = useState(0)
+  const [attPage, setAttPage] = useState(1)
+  const [attPageSize, setAttPageSize] = useState(15)
+  const [sum, setSum] = useState(null)
+  const [tab, setTab] = useState('today')
+  const [msg, setMsg] = useState(null)
+  const [openEmp, setOpenEmp] = useState(null)
+  const period = vnPeriodIso()
+  const today = vnTodayIso()
+
+  const loadToday = (p = empPage, ps = empPageSize) => {
+    api.employees({ page: p, pageSize: ps }).then(r => {
+      const d = r.data
+      if (d?.items) { setEmps(d.items); setEmpTotal(d.totalCount); setEmpPage(d.page) }
+      else { setEmps(d || []); setEmpTotal((d || []).length) }
+    }).catch(e => setMsg({ ok: false, text: e.message }))
+  }
+
+  const loadLog = (p = attPage, ps = attPageSize) => {
+    api.attendances({ period, page: p, pageSize: ps }).then(r => {
+      const d = r.data
+      if (d?.items) { setAttLog(d.items); setAttTotal(d.totalCount); setAttPage(d.page) }
+      else { setAttLog(d || []); setAttTotal((d || []).length) }
+    }).catch(e => setMsg({ ok: false, text: e.message }))
+  }
+
+  const loadSummary = () => {
+    api.attendances({ period }).then(r => setAttAll(r.data || [])).catch(e => setMsg({ ok: false, text: e.message }))
+    api.attSummary(period).then(r => setSum(r.data)).catch(e => setMsg({ ok: false, text: e.message }))
+  }
+
+  useEffect(() => { loadToday(empPage, empPageSize) }, [empPage, empPageSize])
+  useEffect(() => { loadLog(attPage, attPageSize) }, [attPage, attPageSize])
+  useEffect(() => { loadSummary() }, [])
+
+  const todayOf = (id) => attAll.find(a => a.employeeId === id && a.workDate === today)
+  const refreshAll = () => { loadToday(empPage, empPageSize); loadLog(attPage, attPageSize); loadSummary() }
+  const ci = async (id) => { try { const r = await api.checkIn(id); setMsg({ ok: true, text: r.data.msg }); refreshAll() } catch (e) { setMsg({ ok: false, text: e.message }) } }
+  const co = async (id) => { try { const r = await api.checkOut(id); setMsg({ ok: true, text: r.data.msg }); refreshAll() } catch (e) { setMsg({ ok: false, text: e.message }) } }
+  const ST = ['Đúng giờ', 'Đi muộn', 'Vắng', 'Nghỉ phép']
+  const STCSS = ['success', 'warning', 'danger', 'info']
+  const hm = (s) => s ? new Date(s).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '—'
+
+  return (
+    <>
+      <div className="toolbar">
+        <div>
+          <h1>Chấm công (Giờ Việt Nam UTC+7) — Kỳ {period}</h1>
+          <div className="muted">Theo dõi chấm công vào/ra theo múi giờ Asia/Ho_Chi_Minh, trễ sau 08:30 và lịch sử tháng.</div>
+        </div>
+        <div className="sp" />
+        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
+        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
+      </div>
+      {sum && (
+        <div className="kpi-grid">
+          <div className="kpi"><div className="kpi-label">Đúng giờ</div><div className="kpi-val" style={{ color: 'var(--ok)' }}>{sum.present}</div></div>
+          <div className="kpi"><div className="kpi-label">Đi muộn</div><div className="kpi-val" style={{ color: 'var(--warn)' }}>{sum.late}</div></div>
+          <div className="kpi"><div className="kpi-label">Vắng mặt</div><div className="kpi-val" style={{ color: 'var(--err)' }}>{sum.absent}</div></div>
+        </div>
+      )}
+      <Flash msg={msg} onClose={() => setMsg(null)} />
+
+      <div className="hr-tabs">
+        <button type="button" className={`hr-tab ${tab === 'today' ? 'active' : ''}`} onClick={() => setTab('today')}>Chấm công hôm nay ({today})</button>
+        <button type="button" className={`hr-tab ${tab === 'log' ? 'active' : ''}`} onClick={() => setTab('log')}>Nhật ký công tháng ({attTotal})</button>
+      </div>
+
+      {tab === 'today' ? (
+        <div className="card" style={{ padding: 0 }}>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Mã</th><th>Nhân viên</th><th>Phòng ban</th><th>Giờ vào</th><th>Giờ ra</th><th className="right">Giờ công</th><th>Trạng thái</th><th className="right">Thao tác</th></tr></thead>
+              <tbody>
+                {emps.map(e => {
+                  const a = todayOf(e.id)
+                  return (
+                    <tr key={e.id} className="clickable" onClick={() => setOpenEmp(e)}>
+                      <td className="mono">{e.code}</td><td><b>{e.fullName}</b></td><td>{e.dept || '—'}</td>
+                      <td className="mono">{hm(a?.checkIn)}</td><td className="mono">{hm(a?.checkOut)}</td>
+                      <td className="right tnum">{a?.workHours || '—'}</td>
+                      <td>{a ? <Badge text={ST[a.status]} css={STCSS[a.status]} /> : <span className="muted">Chưa chấm</span>}</td>
+                      <td className="right" onClick={ev => ev.stopPropagation()}>
+                        {!a?.checkIn ? <button type="button" className="btn xs" onClick={() => ci(e.id)}>Chấm vào</button>
+                          : !a?.checkOut ? <button type="button" className="btn xs gray" onClick={() => co(e.id)}>Chấm ra</button>
+                          : <Badge text="Hoàn tất" css="success" />}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+          <DataTablePager page={empPage} pageSize={empPageSize} totalCount={empTotal} onPageChange={setEmpPage}
+            onPageSizeChange={ps => { setEmpPageSize(ps); setEmpPage(1) }} />
+        </div>
+      ) : (
+        <div className="card" style={{ padding: 0 }}>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Ngày công</th><th>Nhân viên</th><th>Giờ vào</th><th>Giờ ra</th><th className="right">Giờ công</th><th>Trạng thái</th><th>Ghi chú</th></tr></thead>
+              <tbody>
+                {attLog.map(a => (
+                  <tr key={a.id}>
+                    <td className="mono">{a.workDate}</td><td><b>{a.employeeName}</b></td>
+                    <td className="mono">{hm(a.checkIn)}</td><td className="mono">{hm(a.checkOut)}</td>
+                    <td className="right tnum">{a.workHours}</td>
+                    <td><Badge text={ST[a.status]} css={STCSS[a.status]} /></td>
+                    <td className="muted">{a.note || '—'}</td>
+                  </tr>
+                ))}
+                {attLog.length === 0 && <tr><td colSpan={7} className="muted center" style={{ padding: 24 }}>Chưa có dữ liệu công.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <DataTablePager page={attPage} pageSize={attPageSize} totalCount={attTotal} onPageChange={setAttPage}
+            onPageSizeChange={ps => { setAttPageSize(ps); setAttPage(1) }} />
+        </div>
+      )}
+
+      <DetailDrawer open={Boolean(openEmp)} onClose={() => setOpenEmp(null)} badge={openEmp && <span className="detail-code-pill">{openEmp.code}</span>}
+        title={openEmp?.fullName || ''} subtitle={openEmp ? `Bảng công tháng ${period}` : ''}
+        footer={openEmp && <>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="btn sm" onClick={() => ci(openEmp.id)}>Chấm vào</button>
+            <button type="button" className="btn ghost sm" onClick={() => co(openEmp.id)}>Chấm ra</button>
+          </div>
+          <button type="button" className="btn gray sm" onClick={() => setOpenEmp(null)}>Đóng</button>
+        </>}>
+        {openEmp && (
+          <div className="detail-section">
+            <div className="detail-section-head">Nhật ký công tháng {period}</div>
+            <div className="table-wrap" style={{ border: 'none' }}>
+              <table><thead><tr><th>Ngày</th><th>Vào</th><th>Ra</th><th className="right">Giờ</th><th>Trạng thái</th></tr></thead>
+                <tbody>
+                  {attAll.filter(x => x.employeeId === openEmp.id).map(x => (
+                    <tr key={x.id}><td className="mono">{x.workDate}</td><td className="mono">{hm(x.checkIn)}</td><td className="mono">{hm(x.checkOut)}</td><td className="right tnum">{x.workHours}</td><td><Badge text={ST[x.status]} css={STCSS[x.status]} /></td></tr>
+                  ))}
+                  {attAll.filter(x => x.employeeId === openEmp.id).length === 0 && <tr><td colSpan={5} className="muted center" style={{ padding: 16 }}>Chưa có dữ liệu công tháng này.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </DetailDrawer>
+    </>
+  )
+}
+
+export function LeaveDrawer({ item, onClose, onApprove, onCancel }) {
+  if (!item) return null
+  const stepIdx = item.status === 0 ? 1 : item.status === 3 ? 2 : 3
+  const step3Label = item.status === 2 ? 'Đã từ chối' : item.status === 4 ? 'Đã hủy/Thu hồi' : 'Đã duyệt'
+  return (
+    <DetailDrawer open={Boolean(item)} onClose={onClose}
+      badge={<span className="detail-code-pill">LEAVE #{item.id}</span>}
+      title={`${item.employee} — ${item.type}`}
+      subtitle={`${fmtDate(item.fromDate)} → ${fmtDate(item.toDate)} (${item.days} ngày công · ${item.sessionText || 'Cả ngày'})`}
+      footer={
+        <>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="btn gray sm" onClick={onClose}>Đóng</button>
+            {(item.status === 0 || item.status === 1 || item.status === 3) && onCancel && (
+              <button type="button" className="btn warn sm" onClick={() => onCancel(item.id)}>Hủy / Thu hồi phép</button>
+            )}
+          </div>
+          {(item.status === 0 || item.status === 3) && (
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="btn danger sm" onClick={() => onApprove(item.id, false, item.status === 0 ? 1 : 2)}>Từ chối</button>
+              {item.status === 0 && (
+                <button type="button" className="btn success sm" onClick={() => onApprove(item.id, true, 1)}>Duyệt C1</button>
+              )}
+              <button type="button" className="btn sm" onClick={() => onApprove(item.id, true, 2)}>
+                {item.status === 3 ? 'Duyệt C2 (HR/GĐ)' : 'Duyệt hoàn tất'}
+              </button>
+            </div>
+          )}
+        </>
+      }>
+      <div className="detail-section" style={{ padding: '12px 14px' }}>
+        <WorkflowStepper steps={['Gửi đơn', 'Quản lý C1', 'HR/GĐ C2', step3Label]} currentIdx={stepIdx} />
+      </div>
+      <div className="detail-section">
+        <div className="detail-section-head"><span>Chi tiết đơn nghỉ phép</span><Badge text={item.statusText} css={item.statusCss} /></div>
+        <div className="detail-kv-grid">
+          <div className="detail-kv"><div className="detail-kv-label">Nhân viên</div><div className="detail-kv-val">{item.employee} ({item.employeeCode || '—'})</div></div>
+          <div className="detail-kv"><div className="detail-kv-label">Phép năm còn</div><div className="detail-kv-val tnum">{item.annualLeaveDays ?? '—'} ngày</div></div>
+          <div className="detail-kv"><div className="detail-kv-label">Ca nghỉ & Ngày công</div><div className="detail-kv-val">{item.sessionText} · <b>{item.days} ngày</b></div></div>
+          <div className="detail-kv"><div className="detail-kv-label">Thời gian</div><div className="detail-kv-val">{fmtDate(item.fromDate)} – {fmtDate(item.toDate)}</div></div>
+          <div className="detail-kv"><div className="detail-kv-label">Duyệt Cấp 1</div><div className="detail-kv-val">{item.approverL1 || 'Chưa duyệt'}</div></div>
+          <div className="detail-kv"><div className="detail-kv-label">Duyệt Cấp 2 (HR)</div><div className="detail-kv-val">{item.approverL2 || 'Chưa duyệt'}</div></div>
+          <div className="detail-kv full"><div className="detail-kv-label">Lý do</div><div className="detail-kv-val">{item.reason || 'Không ghi chú'}</div></div>
+        </div>
+      </div>
+    </DetailDrawer>
+  )
+}
+
+export function Leaves() {
+  const [rows, setRows] = useState([])
+  const [status, setStatus] = useState('')
+  const [q, setQ] = useState('')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(15)
+  const [totalCount, setTotalCount] = useState(0)
+  const [msg, setMsg] = useState(null)
+  const [show, setShow] = useState(false)
+  const [openItem, setOpenItem] = useState(null)
+
+  const load = (p = page, ps = pageSize) => {
+    api.leaves({ status: status === '' ? null : Number(status), q, page: p, pageSize: ps }).then(r => {
+      const d = r.data
+      if (d?.items) { setRows(d.items); setTotalCount(d.totalCount); setPage(d.page) }
+      else { setRows(d || []); setTotalCount((d || []).length) }
+    }).catch(e => setMsg({ ok: false, text: e.message }))
+  }
+
+  useEffect(() => { load(page, pageSize) }, [status, page, pageSize])
+
+  const approve = async (id, ok, level = null) => {
+    try {
+      const r = await api.approve(id, { approve: ok, level })
+      setMsg({ ok: true, text: r.data.msg })
+      setOpenItem(null)
+      load(page, pageSize)
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  const cancelLeave = async (id) => {
+    try {
+      const r = await api.cancelLeave(id, 'Thu hồi theo yêu cầu')
+      setMsg({ ok: true, text: r.data.msg })
+      setOpenItem(null)
+      load(page, pageSize)
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  return (
+    <>
+      <div className="toolbar">
+        <div>
+          <h1>Quản lý Đơn nghỉ phép (Duyệt đa cấp & 0.5 ngày)</h1>
+          <div className="muted">Tự động trừ cuối tuần, chặn trùng lịch, hỗ trợ nghỉ nửa ngày, duyệt C1→C2 và thu hồi hoàn phép.</div>
+        </div>
+        <div className="sp" />
+        <input style={{ maxWidth: 185 }} placeholder="Tìm NV / lý do…" value={q} onChange={e => setQ(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && load(1, pageSize)} />
+        <select style={{ maxWidth: 165 }} value={status} onChange={e => { setStatus(e.target.value); setPage(1) }}>
+          <option value="">— Trạng thái —</option>
+          {LSTATUS.map((s, i) => <option key={i} value={i}>{s}</option>)}
+        </select>
+        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
+        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
+        <button type="button" className="btn sm" onClick={() => setShow(true)}>+ Tạo đơn</button>
+      </div>
+      <Flash msg={msg} onClose={() => setMsg(null)} />
+      <div className="card" style={{ padding: 0 }}>
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Nhân viên</th><th>Loại phép</th><th>Ca</th><th>Thời gian</th><th className="right">Ngày công</th><th>Lý do</th><th>Trạng thái</th><th className="right">Thao tác</th></tr></thead>
+            <tbody>
+              {rows.map(l => (
+                <tr key={l.id} className="clickable" onClick={() => setOpenItem(l)}>
+                  <td><b>{l.employee}</b><div className="muted mono">{l.employeeCode || ''}</div></td>
+                  <td>{l.type}</td>
+                  <td className="muted">{l.sessionText || 'Cả ngày'}</td>
+                  <td>{fmtDate(l.fromDate)} – {fmtDate(l.toDate)}</td>
+                  <td className="right tnum"><b>{l.days}</b></td>
+                  <td className="muted">{l.reason || '—'}</td>
+                  <td><Badge text={l.statusText} css={l.statusCss} /></td>
+                  <td className="right" onClick={e => e.stopPropagation()}>
+                    {(l.status === 0 || l.status === 3) ? (
+                      <div style={{ display: 'inline-flex', gap: 5 }}>
+                        <button type="button" className="btn xs success" onClick={() => approve(l.id, true, l.status === 0 ? 1 : 2)}>
+                          {l.status === 0 ? 'Duyệt C1' : 'Duyệt C2'}
+                        </button>
+                        <button type="button" className="btn xs gray" onClick={() => approve(l.id, false, l.status === 0 ? 1 : 2)}>Từ chối</button>
+                      </div>
+                    ) : l.status === 1 ? (
+                      <button type="button" className="btn xs warn" onClick={() => cancelLeave(l.id)}>Thu hồi</button>
+                    ) : <span className="muted">Chi tiết →</span>}
+                  </td>
+                </tr>
+              ))}
+              {rows.length === 0 && <tr><td colSpan={8} className="muted center" style={{ padding: 24 }}>Chưa có đơn nghỉ phép.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+        <DataTablePager page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage}
+          onPageSizeChange={ps => { setPageSize(ps); setPage(1) }} />
+      </div>
+      <LeaveDrawer item={openItem} onClose={() => setOpenItem(null)} onApprove={approve} onCancel={cancelLeave} />
+      {show && <LeaveForm onClose={() => setShow(false)} onSaved={() => { setShow(false); setMsg({ ok: true, text: 'Đã gửi đơn nghỉ phép.' }); load(1, pageSize) }} />}
+    </>
+  )
+}
+
+function LeaveForm({ onClose, onSaved }) {
+  const [emps, setEmps] = useState([])
+  const today = vnTodayIso()
+  const [f, setF] = useState({ employeeId: '', type: 0, session: 0, fromDate: today, toDate: today, reason: '' })
+  const [err, setErr] = useState('')
+
+  useEffect(() => {
+    api.employees().then(r => {
+      setEmps(r.data || [])
+      if (r.data?.[0]) setF(s => ({ ...s, employeeId: r.data[0].id }))
+    }).catch(e => setErr(e.message))
+  }, [])
+
+  const save = async () => {
+    try {
+      if (!f.employeeId) { setErr('Chọn nhân viên'); return }
+      await api.fileLeave({
+        employeeId: Number(f.employeeId), type: Number(f.type), session: Number(f.session),
+        fromDate: f.fromDate || null, toDate: Number(f.session) !== 0 ? f.fromDate : (f.toDate || null), reason: f.reason
+      })
+      onSaved()
+    } catch (e) { setErr(e.message) }
+  }
+
+  return (
+    <Modal title="Tạo đơn nghỉ phép" onClose={onClose} footer={<><button type="button" className="btn gray sm" onClick={onClose}>Hủy</button><button type="button" className="btn sm" onClick={save}>Gửi đơn</button></>}>
+      {err && <Flash msg={{ ok: false, text: err }} />}
+      <div className="form-grid">
+        <Field label="Nhân viên"><select value={f.employeeId} onChange={e => setF({ ...f, employeeId: e.target.value })}>{emps.map(e => <option key={e.id} value={e.id}>{e.fullName} ({e.code}) — còn {e.leaveBalanceDays ?? e.annualLeaveDays}d</option>)}</select></Field>
+        <Field label="Loại phép"><select value={f.type} onChange={e => setF({ ...f, type: e.target.value })}>{LEAVETYPES.map((t, i) => <option key={i} value={i}>{t}</option>)}</select></Field>
+        <Field label="Ca nghỉ"><select value={f.session} onChange={e => setF({ ...f, session: e.target.value })}>{LEAVESESSIONS.map((s, i) => <option key={i} value={i}>{s}</option>)}</select></Field>
+        <Field label="Từ ngày"><input type="date" value={f.fromDate} onChange={e => setF({ ...f, fromDate: e.target.value })} /></Field>
+        {Number(f.session) === 0 && <Field label="Đến ngày"><input type="date" value={f.toDate} onChange={e => setF({ ...f, toDate: e.target.value })} /></Field>}
+      </div>
+      <div style={{ marginTop: 12 }}><Field label="Lý do"><input value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} placeholder="VD: Việc gia đình…" /></Field></div>
+    </Modal>
+  )
+}
+
+export function Overtimes() {
+  const [rows, setRows] = useState([])
+  const [status, setStatus] = useState('')
+  const [period, setPeriod] = useState('')
+  const [q, setQ] = useState('')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(15)
+  const [totalCount, setTotalCount] = useState(0)
+  const [msg, setMsg] = useState(null)
+  const [showNew, setShowNew] = useState(false)
+  const [openOt, setOpenOt] = useState(null)
+
+  const load = (p = page, ps = pageSize) => {
+    api.overtimes({ status: status === '' ? null : Number(status), period, q, page: p, pageSize: ps }).then(r => {
+      const d = r.data
+      if (d?.items) { setRows(d.items); setTotalCount(d.totalCount); setPage(d.page) }
+      else { setRows(d || []); setTotalCount((d || []).length) }
+    }).catch(e => setMsg({ ok: false, text: e.message }))
+  }
+
+  useEffect(() => { load(page, pageSize) }, [status, period, page, pageSize])
+
+  const approve = async (id, ok, level = null) => {
+    try {
+      const r = await api.approveOvertime(id, { approve: ok, level })
+      setMsg({ ok: true, text: r.data.msg })
+      setOpenOt(null)
+      load(page, pageSize)
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  const submitOt = async (id) => {
+    try { const r = await api.submitOvertime(id); setMsg({ ok: true, text: r.data.msg }); load(page, pageSize) }
+    catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  const cancelOt = async (id) => {
+    try { const r = await api.cancelOvertime(id, 'Hủy đơn OT'); setMsg({ ok: true, text: r.data.msg }); setOpenOt(null); load(page, pageSize) }
+    catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  const totalHours = rows.reduce((a, b) => a + Number(b.hours || 0), 0)
+  const approvedValue = rows.filter(x => x.status === 3).reduce((a, b) => a + Number(b.estPay || 0), 0)
+  const nearCapCount = rows.filter(x => x.exceedsMonthlyCap || x.exceedsYtdCap || x.monthHours >= 32).length
+
+  return (
+    <>
+      <div className="toolbar">
+        <div>
+          <h1>Quản lý Làm thêm giờ (OT 150% / 200% / 300%)</h1>
+          <div className="muted">Phê duyệt 2 cấp C1 → C2, giám sát trần 40h/tháng &amp; 200h/năm theo BLLĐ 2019, tự động cộng vào Bảng lương.</div>
+        </div>
+        <div className="sp" />
+        <input style={{ maxWidth: 165 }} placeholder="Tìm NV / lý do…" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && load(1, pageSize)} />
+        <input type="month" style={{ maxWidth: 150 }} value={period} onChange={e => { setPeriod(e.target.value); setPage(1) }} />
+        <select style={{ maxWidth: 155 }} value={status} onChange={e => { setStatus(e.target.value); setPage(1) }}>
+          <option value="">— Trạng thái —</option>
+          {OTSTATUS.map((s, i) => <option key={i} value={i}>{s}</option>)}
+        </select>
+        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
+        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
+        <button type="button" className="btn sm" onClick={() => setShowNew(true)}>+ Đăng ký OT</button>
+      </div>
+
+      <div className="kpi-grid">
+        <div className="kpi"><div className="kpi-top"><span className="kpi-label">Tổng đơn OT (trang)</span><span className="kpi-icon"><Icon name="clock" /></span></div><div className="kpi-val">{totalHours.toFixed(1)}h</div><div className="kpi-sub"><span>Tổng {totalCount} đơn</span></div></div>
+        <div className="kpi"><div className="kpi-top"><span className="kpi-label">Giá trị OT đã duyệt</span><span className="kpi-icon"><Icon name="finance" /></span></div><div className="kpi-val" style={{ color: 'var(--brand)', fontSize: 20 }}>{fmtMoney(approvedValue)}</div><div className="kpi-sub"><span>Đủ ĐK tính lương &amp; miễn thuế vượt</span></div></div>
+        <div className="kpi"><div className="kpi-top"><span className="kpi-label">Cảnh báo trần 40h/200h</span><span className="kpi-icon"><Icon name="chart" /></span></div><div className="kpi-val" style={{ color: nearCapCount > 0 ? 'var(--warn)' : 'var(--ok)' }}>{nearCapCount}</div><div className="kpi-sub"><span>Lượt chạm ngưỡng ≥32h/tháng</span></div></div>
+      </div>
+
+      <Flash msg={msg} onClose={() => setMsg(null)} />
+
+      <div className="card" style={{ padding: 0 }}>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Ngày OT</th><th>Nhân viên</th><th>Loại OT</th><th className="right">Số giờ</th>
+                <th className="right">Ước tính</th><th>Lũy kế Tháng / Năm</th><th>Trạng thái</th><th className="right">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(o => (
+                <tr key={o.id} className="clickable" onClick={() => setOpenOt(o)}>
+                  <td className="mono">{o.workDate}</td>
+                  <td><b>{o.employee}</b><div className="muted mono">{o.employeeCode}</div></td>
+                  <td>{o.otTypeName}</td>
+                  <td className="right tnum"><b>{o.hours}h</b> (×{o.multiplier})</td>
+                  <td className="right tnum">{fmtMoney(o.estPay)}</td>
+                  <td className="tnum">
+                    <span className={o.exceedsMonthlyCap ? 'delta-err' : o.monthHours >= 32 ? 'delta-warn' : 'muted'}>
+                      {o.monthHours}/40h tháng · {o.ytdHours}/200h năm
+                    </span>
+                  </td>
+                  <td><Badge text={o.statusText} css={o.statusCss} /></td>
+                  <td className="right" onClick={e => e.stopPropagation()}>
+                    {o.status === 0 && <button type="button" className="btn xs" onClick={() => submitOt(o.id)}>Gửi C1</button>}
+                    {(o.status === 1 || o.status === 2) && (
+                      <div style={{ display: 'inline-flex', gap: 5 }}>
+                        <button type="button" className="btn xs success" onClick={() => approve(o.id, true, o.status === 1 ? 1 : 2)}>
+                          {o.status === 1 ? 'Duyệt C1' : 'Duyệt C2'}
+                        </button>
+                        <button type="button" className="btn xs gray" onClick={() => approve(o.id, false)}>Từ chối</button>
+                      </div>
+                    )}
+                    {o.status > 2 && <span className="muted">Chi tiết →</span>}
+                  </td>
+                </tr>
+              ))}
+              {rows.length === 0 && <tr><td colSpan={8} className="muted center" style={{ padding: 24 }}>Chưa có đơn làm thêm giờ.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+        <DataTablePager page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage}
+          onPageSizeChange={ps => { setPageSize(ps); setPage(1) }} />
+      </div>
+
+      <DetailDrawer open={Boolean(openOt)} onClose={() => setOpenOt(null)}
+        badge={openOt && <span className="detail-code-pill">OT #{openOt.id}</span>}
+        title={openOt ? `${openOt.employee} — ${openOt.hours}h OT` : ''}
+        subtitle={openOt ? `${openOt.workDate} · ${openOt.otTypeName}` : ''}
+        footer={openOt && (
+          <>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="btn gray sm" onClick={() => setOpenOt(null)}>Đóng</button>
+              {openOt.status <= 3 && <button type="button" className="btn warn sm" onClick={() => cancelOt(openOt.id)}>Hủy đơn OT</button>}
+            </div>
+            {(openOt.status === 1 || openOt.status === 2) && (
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" className="btn danger sm" onClick={() => approve(openOt.id, false)}>Từ chối</button>
+                <button type="button" className="btn success sm" onClick={() => approve(openOt.id, true, openOt.status === 1 ? 1 : 2)}>
+                  {openOt.status === 1 ? 'Duyệt Cấp 1' : 'Duyệt Cấp 2 (HR)'}
+                </button>
+              </div>
+            )}
+          </>
+        )}>
+        {openOt && (
+          <>
+            <div className="detail-section" style={{ padding: '12px 14px' }}>
+              <WorkflowStepper steps={['Nháp', 'Quản lý C1', 'HR/GĐ C2', openOt.status === 4 ? 'Từ chối' : openOt.status === 5 ? 'Đã hủy' : 'Đã duyệt']}
+                currentIdx={openOt.status === 0 ? 0 : openOt.status === 1 ? 1 : openOt.status === 2 ? 2 : 3} />
+            </div>
+            <div className="detail-section">
+              <div className="detail-section-head"><span>Chi tiết đơn &amp; Kiểm soát Trần OT</span><Badge text={openOt.statusText} css={openOt.statusCss} /></div>
+              <div className="detail-kv-grid">
+                <div className="detail-kv"><div className="detail-kv-label">Lũy kế tháng</div><div className="detail-kv-val tnum">{openOt.monthHours} / 40 giờ</div></div>
+                <div className="detail-kv"><div className="detail-kv-label">Lũy kế năm</div><div className="detail-kv-val tnum">{openOt.ytdHours} / 200 giờ</div></div>
+                <div className="detail-kv"><div className="detail-kv-label">Giá trị OT ước tính</div><div className="detail-kv-val tnum">{fmtMoney(openOt.estPay)}</div></div>
+                <div className="detail-kv"><div className="detail-kv-label">Duyệt C1 / C2</div><div className="detail-kv-val">{openOt.approverL1 || '—'} / {openOt.approverL2 || '—'}</div></div>
+                <div className="detail-kv full"><div className="detail-kv-label">Lý do tăng ca</div><div className="detail-kv-val">{openOt.reason || '—'}</div></div>
+              </div>
+            </div>
+          </>
+        )}
+      </DetailDrawer>
+
+      {showNew && <OvertimeForm onClose={() => setShowNew(false)} onSaved={(txt) => { setShowNew(false); setMsg({ ok: true, text: txt }); load(1, pageSize) }} />}
+    </>
+  )
+}
+
+function OvertimeForm({ onClose, onSaved }) {
+  const [emps, setEmps] = useState([])
+  const [caps, setCaps] = useState(null)
+  const [f, setF] = useState({ employeeId: '', workDate: vnTodayIso(), hours: 2.5, otType: 0, reason: '', submitImmediately: true })
+  const [err, setErr] = useState('')
+
+  useEffect(() => {
+    api.employees().then(r => {
+      setEmps(r.data || [])
+      if (r.data?.[0]) setF(s => ({ ...s, employeeId: r.data[0].id }))
+    }).catch(e => setErr(e.message))
+  }, [])
+
+  useEffect(() => {
+    if (!f.employeeId) return
+    api.overtimeCaps(f.employeeId, f.workDate).then(r => setCaps(r.data)).catch(e => setErr(e.message))
+  }, [f.employeeId, f.workDate])
+
+  const save = async () => {
+    try {
+      const r = await api.createOvertime({
+        employeeId: Number(f.employeeId), workDate: f.workDate, hours: Number(f.hours),
+        otType: Number(f.otType), reason: f.reason, submitImmediately: f.submitImmediately
+      })
+      onSaved(r.data.msg)
+    } catch (e) { setErr(e.message) }
+  }
+
+  return (
+    <Modal title="Đăng ký Làm thêm giờ (OT)" onClose={onClose}
+      footer={<><button type="button" className="btn gray sm" onClick={onClose}>Hủy</button><button type="button" className="btn sm" onClick={save}>Lưu đơn OT</button></>}>
+      {err && <Flash msg={{ ok: false, text: err }} />}
+      {caps && (
+        <div className={`flash ${caps.monthHours + Number(f.hours || 0) > 40 || caps.ytdHours + Number(f.hours || 0) > 200 ? 'err' : 'ok'}`}>
+          <span>Lũy kế hiện tại: <b>{caps.monthHours}/40h tháng</b> · <b>{caps.ytdHours}/200h năm</b></span>
+        </div>
+      )}
+      <div className="form-grid">
+        <Field label="Nhân viên"><select value={f.employeeId} onChange={e => setF({ ...f, employeeId: e.target.value })}>{emps.map(e => <option key={e.id} value={e.id}>{e.fullName} ({e.code})</option>)}</select></Field>
+        <Field label="Ngày OT"><input type="date" value={f.workDate} onChange={e => setF({ ...f, workDate: e.target.value })} /></Field>
+        <Field label="Số giờ OT"><input type="number" step="0.5" min="0.5" max="12" value={f.hours} onChange={e => setF({ ...f, hours: e.target.value })} /></Field>
+        <Field label="Hệ số OT"><select value={f.otType} onChange={e => setF({ ...f, otType: e.target.value })}>{OTTYPES.map((t, i) => <option key={i} value={i}>{t}</option>)}</select></Field>
+      </div>
+      <div style={{ marginTop: 12 }}><Field label="Lý do / Công việc"><input value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })} placeholder="VD: Trực chiến dịch sàn TMĐT…" /></Field></div>
+    </Modal>
+  )
+}

@@ -74,4 +74,28 @@ public class ExportTests
             Assert.IsType<NotFoundObjectResult>(notFound);
         }
     }
+
+    [Fact]
+    public async Task ExportPayrollCost_ExcelAndPdf_ReturnValidBinaries()
+    {
+        var (db, svc, conn) = await NewExportSvcAsync();
+        using (conn)
+        await using (db)
+        {
+            var ctrl = new ExportController(svc);
+
+            var xlsxRes = Assert.IsType<FileContentResult>(await ctrl.ExportPayrollCostExcel(null));
+            Assert.Equal(new byte[] { 0x50, 0x4B, 0x03, 0x04 }, xlsxRes.FileContents[..4]);
+            using var wb = new XLWorkbook(new MemoryStream(xlsxRes.FileContents));
+            Assert.True(wb.Worksheets.Contains("Chi phí Nhân sự CTC"));
+            Assert.True(wb.Worksheets.Contains("Theo Phòng ban"));
+            Assert.True(wb.Worksheets.Contains("BHXH & Thuế TNCN"));
+            Assert.True(wb.Worksheets.Contains("Theo dõi Trần OT"));
+            Assert.True(wb.Worksheets.Contains("Bảng xếp hạng Hoa hồng"));
+
+            var pdfRes = Assert.IsType<FileContentResult>(await ctrl.ExportPayrollCostPdf(null));
+            Assert.Equal("application/pdf", pdfRes.ContentType);
+            Assert.Equal("%PDF-", Encoding.ASCII.GetString(pdfRes.FileContents, 0, 5));
+        }
+    }
 }
