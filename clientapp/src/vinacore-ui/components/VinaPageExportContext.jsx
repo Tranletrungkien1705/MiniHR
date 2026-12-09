@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useId, useMem
 
 const VinaPageExportContext = createContext({
   exportConfig: null,
+  setExportConfig: () => {},
   registerOwner: () => {},
   updateOwnerHandlers: () => {},
   unregisterOwner: () => {}
@@ -56,6 +57,10 @@ export function VinaPageExportProvider({ children }) {
     setMeta((prev) => (prev === null ? prev : null));
   }, []);
 
+  const setExportConfig = useCallback((config) => {
+    registerOwner('__direct__', config);
+  }, [registerOwner]);
+
   const exportConfig = useMemo(() => {
     if (!meta) return null;
     return {
@@ -67,8 +72,8 @@ export function VinaPageExportProvider({ children }) {
   }, [meta]);
 
   const ctxValue = useMemo(
-    () => ({ exportConfig, registerOwner, updateOwnerHandlers, unregisterOwner }),
-    [exportConfig, registerOwner, updateOwnerHandlers, unregisterOwner]
+    () => ({ exportConfig, setExportConfig, registerOwner, updateOwnerHandlers, unregisterOwner }),
+    [exportConfig, setExportConfig, registerOwner, updateOwnerHandlers, unregisterOwner]
   );
 
   return (

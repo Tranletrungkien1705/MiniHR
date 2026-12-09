@@ -60,13 +60,24 @@ const MODULES = [
   }
 ]
 
+// Non-tabular screens: never render page-level export buttons here.
+const NO_EXPORT_ROUTES = ['/org-chart', '/masters/statutory-policies']
+
 function matchItem(it, pathname) {
   return it.end ? pathname === it.to : pathname === it.to || pathname.startsWith(it.to + '/')
 }
 
 function ShellLayout({ externalRefresh = 0 }) {
   const [navFilter, setNavFilter] = useState('')
-  const [collapsed, setCollapsed] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [ssoError, setSsoError] = useState(() => {
+    try { return new URLSearchParams(window.location.search).get('sso_error') || '' } catch { return '' }
+  })
+  const [openGroups, setOpenGroups] = useState(() => {
+    const p = typeof window !== 'undefined' ? window.location.pathname : '/'
+    const m = MODULES.find(x => x.items.some(it => matchItem(it, p))) || MODULES[0]
+    return [m.id]
+  })
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [cmdOpen, setCmdOpen] = useState(false)
   const [orgs, setOrgs] = useState([])
@@ -117,7 +128,28 @@ function ShellLayout({ externalRefresh = 0 }) {
     window.location.assign(`${base}?returnTo=${encodeURIComponent(returnTo)}`)
   }, [session?.ssoLoginUrl])
 
+  const loggingOut = useRef(false)
+
+  useEffect(() => {
+    if (!ssoError) return
+    try {
+      const p = new URLSearchParams(window.location.search)
+      p.delete('sso_error')
+      const qs = p.toString()
+      window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`)
+    } catch { /* ignore */ }
+  }, [ssoError])
+
+  useEffect(() => {
+    if (loggingOut.current) return
+    if (session.checked && !session.authenticated && !ssoError) {
+      const base = session?.ssoLoginUrl || '/api/auth/sso/login'
+      window.location.assign(`${base}?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`)
+    }
+  }, [session.checked, session.authenticated, session.ssoLoginUrl, ssoError])
+
   const handleLogout = async () => {
+    loggingOut.current = true
     let ssoLogoutUrl = null
     try {
       const res = await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' })
@@ -128,18 +160,13 @@ function ShellLayout({ externalRefresh = 0 }) {
     if (ssoLogoutUrl) window.location.assign(ssoLogoutUrl)
   }
 
-  const handleTopExport = async (kind) => {
+  const handlePageExport = async (kind) => {
     if (exportBusy) return
+    const handler = kind === 'xlsx' ? exportConfig?.onExportExcel : exportConfig?.onExportPdf
+    if (typeof handler !== 'function') return
     setExportBusy(kind)
     try {
-      const handler = kind === 'xlsx' ? exportConfig?.onExportExcel : exportConfig?.onExportPdf
-      if (typeof handler === 'function') {
-        await handler()
-      } else if (kind === 'xlsx') {
-        await downloadExport(api.exportExcelUrl(), 'MiniHR-BaoCao.xlsx')
-      } else {
-        await downloadExport(api.exportPdfUrl(), 'MiniHR-BaoCao.pdf')
-      }
+      await handler()
       setShellOk({ ok: true, text: `Đã xuất ${kind === 'xlsx' ? 'Excel (.xlsx)' : 'PDF (.pdf)'}: ${exportConfig?.title || activeItem?.label || 'MiniHR'}.` })
     } catch (e) {
       setShellErr({ ok: false, text: e?.message || 'Xuất tệp thất bại.' })
@@ -159,6 +186,13 @@ function ShellLayout({ externalRefresh = 0 }) {
       items: m.items.filter(it => `${it.label} ${it.tag} ${m.tierTitle}`.toLowerCase().includes(q))
     })).filter(m => m.items.length > 0)
   }, [navFilter])
+
+  useEffect(() => {
+    setOpenGroups(prev => (prev.includes(activeMod.id) ? prev : [...prev, activeMod.id]))
+  }, [activeMod.id])
+
+  const exportVisible = !NO_EXPORT_ROUTES.includes(loc.pathname) &&
+    (typeof exportConfig?.onExportExcel === 'function' || typeof exportConfig?.onExportPdf === 'function')
 
   const loadOrgs = () => {
     api.orgs().then(r => {
@@ -180,6 +214,32 @@ function ShellLayout({ externalRefresh = 0 }) {
     return () => window.removeEventListener('keydown', h)
   }, [])
 
+  const isGroupOpen = (id) => navFilter.trim() !== '' || openGroups.includes(id)
+  const toggleGroup = (id) => setOpenGroups(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]))
+
+  if (!session.checked || (!session.authenticated && !ssoError)) {
+    return (
+      <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', color: '#e2e8f0', padding: 24, textAlign: 'center', fontSize: 15, fontWeight: 600 }}>
+        Đang đồng bộ phiên đăng nhập tập trung MiniSSO...
+      </div>
+    )
+  }
+
+  if (!session.authenticated) {
+    return (
+      <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', padding: 24 }}>
+        <div style={{ background: '#fff', borderRadius: 14, padding: '28px 26px', width: 'min(420px, 100%)', textAlign: 'center', boxShadow: '0 20px 44px -12px rgba(0,0,0,0.5)' }}>
+          <h2 style={{ margin: '0 0 8px' }}>MiniHR</h2>
+          <p className="muted" style={{ margin: '0 0 16px' }}>Phiên đăng nhập MiniSSO chưa hợp lệ ({ssoError}). Vui lòng đăng nhập lại.</p>
+          <button type="button" className="btn" style={{ width: '100%' }} onClick={startSsoLogin}>Đăng nhập tập trung qua MiniSSO</button>
+          <div style={{ marginTop: 12 }}>
+            <a href={session.ssoRegisterUrl || 'https://minisso.onrender.com/register'}>Đăng ký tài khoản mới</a>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   const handleOrgSwitch = async (orgId) => {
     try {
       await api.switchOrg({ orgId })
@@ -193,6 +253,7 @@ function ShellLayout({ externalRefresh = 0 }) {
     <div className="hr-shell">
       <header className="hr-topbar">
         <button type="button" className="hr-menu-btn" aria-label="Mở menu" onClick={() => setMobileNavOpen(v => !v)}>☰</button>
+        <button type="button" className="hr-collapse-top" aria-label="Thu gọn / mở rộng thanh bên" title="Thu gọn / mở rộng thanh bên" onClick={() => setSidebarCollapsed(v => !v)}>{sidebarCollapsed ? '☰' : '⇄'}</button>
         <NavLink to="/" className="hr-brand">
           <div className="hr-brand-mark">MH</div>
           <div>
@@ -206,26 +267,6 @@ function ShellLayout({ externalRefresh = 0 }) {
           <strong>{activeItem?.label}</strong>
         </div>
         <div className="hr-top-right">
-          <button
-            type="button"
-            className="hr-top-btn"
-            style={{ background: '#059669', borderColor: '#34d399' }}
-            disabled={!!exportBusy}
-            onClick={() => handleTopExport('xlsx')}
-            title={`Xuất Excel (.xlsx) · ${exportConfig?.title || activeItem?.label || 'MiniHR'}`}
-          >
-            <span>{exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}</span>
-          </button>
-          <button
-            type="button"
-            className="hr-top-btn"
-            style={{ background: '#0369a1', borderColor: '#38bdf8' }}
-            disabled={!!exportBusy}
-            onClick={() => handleTopExport('pdf')}
-            title={`In / Tải PDF · ${exportConfig?.title || activeItem?.label || 'MiniHR'}`}
-          >
-            <span>{exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}</span>
-          </button>
           <button type="button" className="hr-top-btn" onClick={() => setCmdOpen(true)}>
             <Icon name="search" size={14} /><span>Tìm nhanh</span><span className="hr-kbd">Ctrl+K</span>
           </button>
@@ -253,12 +294,12 @@ function ShellLayout({ externalRefresh = 0 }) {
 
       <div className="hr-body">
         {mobileNavOpen && <div className="mobile-nav-backdrop" onClick={() => setMobileNavOpen(false)} />}
-        <aside className={`hr-sidebar ${collapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
+        <aside className={`hr-sidebar ${sidebarCollapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
           <div className="hr-sidebar-head">
             <span className="hr-sidebar-title">Quy trình 4 Tầng HR</span>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <button type="button" className="hr-collapse-btn" onClick={() => setCollapsed(v => !v)} aria-label="Thu gọn menu">
-                <Icon name={collapsed ? 'chevron-right' : 'chevron-left'} size={15} />
+              <button type="button" className="hr-collapse-btn" onClick={() => setSidebarCollapsed(v => !v)} aria-label="Thu gọn menu">
+                <Icon name={sidebarCollapsed ? 'chevron-right' : 'chevron-left'} size={15} />
               </button>
               <button type="button" className="hr-collapse-btn hr-mobile-close" onClick={() => setMobileNavOpen(false)} aria-label="Đóng menu">
                 ✕
@@ -271,8 +312,10 @@ function ShellLayout({ externalRefresh = 0 }) {
           <nav className="hr-subnav" aria-label="Quy trình 4 tầng MiniHR">
             {visibleTiers.map(tier => (
               <React.Fragment key={tier.id}>
-                <div className="hr-nav-group">{tier.tierTitle}</div>
-                {tier.items.map(it => (
+                <button type="button" className="hr-nav-group hr-nav-group-btn" aria-expanded={isGroupOpen(tier.id)} onClick={() => toggleGroup(tier.id)}>
+                  <span>{tier.tierTitle}</span><span aria-hidden="true">{isGroupOpen(tier.id) ? '▾' : '▸'}</span>
+                </button>
+                {isGroupOpen(tier.id) && tier.items.map(it => (
                   <NavLink key={it.to} to={it.to} end={it.end} onClick={() => setMobileNavOpen(false)} className={({ isActive }) => `hr-sublink ${isActive ? 'active' : ''}`}>
                     <Icon name={it.icon} size={15} /><span>{it.label}</span>
                     {it.tag && <span className="hr-sub-badge">{it.tag}</span>}
@@ -295,6 +338,18 @@ function ShellLayout({ externalRefresh = 0 }) {
               <span>MiniHR</span><span>›</span><span>{activeMod.label}</span><span>›</span><strong>{activeItem?.label}</strong>
             </div>
             <div className="subbar-right">
+              {exportVisible && typeof exportConfig?.onExportExcel === 'function' && (
+                <button type="button" className="btn xs success" disabled={!!exportBusy} onClick={() => handlePageExport('xlsx')}
+                  title={`Xuất Excel (.xlsx) · ${exportConfig?.title || activeItem?.label || 'MiniHR'}`}>
+                  {exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}
+                </button>
+              )}
+              {exportVisible && typeof exportConfig?.onExportPdf === 'function' && (
+                <button type="button" className="btn xs" disabled={!!exportBusy} onClick={() => handlePageExport('pdf')}
+                  title={`In / Tải PDF · ${exportConfig?.title || activeItem?.label || 'MiniHR'}`}>
+                  {exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
+                </button>
+              )}
               <div className="topbar-pill">
                 <span className="muted">Đơn vị:</span>
                 <select className="hr-org-select" value={currentOrgId} aria-label="Chuyển đổi đơn vị"
