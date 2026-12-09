@@ -34,7 +34,7 @@ builder.Services.AddHttpClient();
 builder.Services.AddMiniHrVinaPlatform(conn);
 
 var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com";
-var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? "service-secret-demo";
+var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? string.Empty;
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
 {
     o.Authority = ssoAuthority;
@@ -58,9 +58,35 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         }
     };
 });
-builder.Services.AddAuthorization();
+var anonymousApiPrefixes = new[] { "/api/auth", "/api/v1/auth", "/api/v1/consent", "/api/v1/copilot" };
+var anonymousExact = new[] { "/health", "/healthz" };
+static bool IsAnonymousPath(PathString p) =>
+    !p.StartsWithSegments("/api") // static files + SPA fallback
+    || p.StartsWithSegments("/api/auth") || p.StartsWithSegments("/api/v1/auth")
+    || p.StartsWithSegments("/api/v1/consent") || p.StartsWithSegments("/api/v1/copilot");
+static HttpContext? ResolveHttp(object? res) => res switch
+{
+    HttpContext h => h,
+    Microsoft.AspNetCore.Mvc.Filters.FilterContext f => f.HttpContext,
+    _ => null
+};
+var apiGuardPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
+    .RequireAssertion(c =>
+    {
+        if (c.User.Identity?.IsAuthenticated == true) return true;
+        var http = ResolveHttp(c.Resource);
+        return http != null && (IsAnonymousPath(http.Request.Path) ||
+            http.Request.Path.StartsWithSegments("/health") || http.Request.Path.StartsWithSegments("/healthz"));
+    }).Build();
+builder.Services.AddAuthorization(o => o.FallbackPolicy = apiGuardPolicy);
 builder.Services.AddFleetObs();
-builder.Services.AddControllers();
+builder.Services.AddControllers(o => o.Filters.Add(new Microsoft.AspNetCore.Mvc.Authorization.AuthorizeFilter(apiGuardPolicy)));
+builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
+    .SetIsOriginAllowed(origin =>
+        Uri.TryCreate(origin, UriKind.Absolute, out var u) &&
+        (u.Host == "localhost" || u.Host == "127.0.0.1" ||
+         (u.Scheme == "https" && u.Host.EndsWith(".onrender.com", StringComparison.OrdinalIgnoreCase))))
+    .AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 
 var app = builder.Build();
 var fwdOpts = new ForwardedHeadersOptions
@@ -115,8 +141,8 @@ else
 
 app.UseFleetObs();
 FleetObs.ReportLicense(Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com", "minihr");
+app.UseCors();
 app.UseAuthentication();
-app.UseAuthorization();
 
 app.Use(async (ctx, next) =>
 {
@@ -128,17 +154,29 @@ app.Use(async (ctx, next) =>
         return;
     }
 
-    var key = ctx.Request.Headers["X-Api-Key"].FirstOrDefault();
+    var headerKey = ctx.Request.Headers["X-Api-Key"].FirstOrDefault();
+    var key = headerKey;
     if (string.IsNullOrWhiteSpace(key)) ctx.Request.Cookies.TryGetValue(TenantContext.CookieName, out key);
     if (!string.IsNullOrWhiteSpace(key))
     {
         using var lookup = app.Services.CreateScope();
         var ldb = lookup.ServiceProvider.GetRequiredService<AppDbContext>();
         var org = await ldb.Orgs.FirstOrDefaultAsync(o => o.ApiKey == key);
-        if (org != null) ctx.RequestServices.GetRequiredService<ITenantContext>().OrgId = org.Id;
+        if (org != null)
+        {
+            ctx.RequestServices.GetRequiredService<ITenantContext>().OrgId = org.Id;
+            // Valid X-Api-Key header matching an Org in DB => authenticated principal
+            if (!string.IsNullOrWhiteSpace(headerKey) && ctx.User.Identity?.IsAuthenticated != true)
+            {
+                ctx.User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                    new[] { new System.Security.Claims.Claim("org_id", org.Id.ToString()), new System.Security.Claims.Claim("auth_method", "api-key") },
+                    "ApiKey"));
+            }
+        }
     }
     await next();
 });
+app.UseAuthorization();
 
 app.MapGet("/favicon.ico", () =>
 {
