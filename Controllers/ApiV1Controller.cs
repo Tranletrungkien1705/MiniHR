@@ -326,8 +326,8 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
                 EmployeeId = r.EmployeeId,
                 Type = (LeaveType)r.Type,
                 Session = (LeaveSession)r.Session,
-                FromDate = r.FromDate == default ? VnTime.Today : r.FromDate.Date,
-                ToDate = r.ToDate == default ? VnTime.Today : r.ToDate.Date,
+                FromDate = r.FromDate is null || r.FromDate == default ? VnTime.Today : r.FromDate.Value.Date,
+                ToDate = r.ToDate is null || r.ToDate == default ? VnTime.Today : r.ToDate.Value.Date,
                 Reason = r.Reason
             });
             await cache.RemoveByPrefixAsync("hr:");
@@ -339,7 +339,9 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPut("leaves/{id:int}")]
     public async Task<IActionResult> UpdateLeave(int id, [FromBody] LeaveReq r)
     {
-        var (ok, msg) = await svc.UpdateLeaveAsync(id, (LeaveType)r.Type, r.FromDate, r.ToDate, (LeaveSession)r.Session, r.Reason);
+        var fromDate = r.FromDate is null || r.FromDate == default ? VnTime.Today : r.FromDate.Value.Date;
+        var toDate = r.ToDate is null || r.ToDate == default ? VnTime.Today : r.ToDate.Value.Date;
+        var (ok, msg) = await svc.UpdateLeaveAsync(id, (LeaveType)r.Type, fromDate, toDate, (LeaveSession)r.Session, r.Reason);
         if (ok) await cache.RemoveByPrefixAsync("hr:");
         return ok ? Ok(new { ok, msg }) : BadRequest(new { error = msg });
     }
@@ -1092,7 +1094,7 @@ public class EmpUpdateReq
     public int? AnnualLeaveDays { get; set; } public int? Status { get; set; }
 }
 
-public class LeaveReq { public int EmployeeId { get; set; } public int Type { get; set; } public int Session { get; set; } public DateTime FromDate { get; set; } public DateTime ToDate { get; set; } public string? Reason { get; set; } }
+public class LeaveReq { public int EmployeeId { get; set; } public int Type { get; set; } public int Session { get; set; } public DateTime? FromDate { get; set; } public DateTime? ToDate { get; set; } public string? Reason { get; set; } }
 public class ApproveReq { public bool Approve { get; set; } public int? Level { get; set; } public string? ApproverName { get; set; } public string? Note { get; set; } }
 public class CancelReq { public string? Reason { get; set; } }
 public class ReopenReq { public string? Reason { get; set; } }
