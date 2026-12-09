@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
-import { api, CANDSTAGES, CHECKFLOWS, CHECKSTATUS, fmtDate, fmtMoney, PERFSTATUS, RECS, REQSTATUS, vnTodayIso } from '../api'
+import { api, CANDSTAGES, CHECKFLOWS, CHECKSTATUS, exportCurrentTable, fmtDate, fmtMoney, PERFSTATUS, RECS, REQSTATUS, vnTodayIso } from '../api'
 import { Badge, DataTablePager, DetailDrawer, Field, Flash, Icon, Modal, WorkflowStepper } from '../components/EnterprisePrimitives'
+import { useVinaPageExport } from '../vinacore-ui/index.js'
 
 export function RecruitmentATS() {
   const [tab, setTab] = useState('candidates')
@@ -97,6 +98,45 @@ export function RecruitmentATS() {
     } catch (e) { setMsg({ ok: false, text: e.message }) }
   }
 
+  useVinaPageExport({
+    screenKey: `hr-recruitment-${tab}`,
+    title: tab === 'reqs' ? 'Danh sách Yêu cầu Tuyển dụng' : 'Pipeline Ứng viên Tuyển dụng ATS',
+    onExportExcel: () => {
+      if (tab === 'reqs') {
+        return exportCurrentTable(
+          'xlsx',
+          'Danh sách Yêu cầu Tuyển dụng',
+          ['Mã YC', 'Chức danh', 'Phòng ban', 'Quản lý TD', 'Đã tuyển', 'Định biên', 'Lương tối thiểu', 'Lương tối đa', 'Ưu tiên', 'Trạng thái'],
+          (reqs || []).map(r => [r.code || '', r.title || '', r.deptName || '', r.hiringManagerName || '', r.hiredCount || 0, r.headcountTarget || 0, Number(r.salaryMin || 0), Number(r.salaryMax || 0), r.priority || '', r.statusText || '']),
+          'YeuCauTuyenDung'
+        )
+      }
+      return exportCurrentTable(
+        'xlsx',
+        'Pipeline Ứng viên Tuyển dụng ATS',
+        ['Mã UV', 'Họ và tên', 'Email', 'SĐT', 'Vị trí tuyển dụng', 'Nguồn', 'Lương kỳ vọng', 'Lương Offer', 'Điểm PV', 'Giai đoạn'],
+        (cands || []).map(c => [c.code || '', c.fullName || '', c.email || '', c.phone || '', c.reqTitle || '', c.source || '', Number(c.expectedSalary || 0), Number(c.offeredSalary || 0), c.scorecardCount > 0 ? `${c.avgScore}/10` : '—', c.stageText || '']),
+        'UngVienATS'
+      )
+    },
+    onExportPdf: () => {
+      if (tab === 'reqs') {
+        return exportCurrentTable(
+          'pdf',
+          'DANH SÁCH YÊU CẦU TUYỂN DỤNG',
+          ['Mã YC', 'Chức danh', 'Phòng ban', 'Tuyển / ĐB', 'Khung lương', 'Ưu tiên', 'Trạng thái'],
+          (reqs || []).map(r => [r.code || '', r.title || '', r.deptName || '', `${r.hiredCount}/${r.headcountTarget}`, `${fmtMoney(r.salaryMin)} - ${fmtMoney(r.salaryMax)}`, r.priority || '', r.statusText || ''])
+        )
+      }
+      return exportCurrentTable(
+        'pdf',
+        'PIPELINE ỨNG VIÊN TUYỂN DỤNG ATS',
+        ['Mã UV', 'Ứng viên', 'Vị trí', 'Nguồn', 'Kỳ vọng / Offer', 'Điểm PV', 'Giai đoạn'],
+        (cands || []).map(c => [c.code || '', c.fullName || '', c.reqTitle || '', c.source || '', `${fmtMoney(c.expectedSalary)}${c.offeredSalary > 0 ? ` / ${fmtMoney(c.offeredSalary)}` : ''}`, c.scorecardCount > 0 ? `${c.avgScore}/10` : '—', c.stageText || ''])
+      )
+    }
+  }, [tab, reqs, cands])
+
   return (
     <>
       <div className="toolbar">
@@ -107,8 +147,6 @@ export function RecruitmentATS() {
         <div className="sp" />
         <input style={{ maxWidth: 195 }} placeholder="Tìm tên / mã / vị trí…" value={q} onChange={e => setQ(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') { loadCands(1, candPageSize); loadReqs(1, reqPageSize) } }} />
-        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
-        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
         {tab === 'reqs'
           ? <button type="button" className="btn sm" onClick={() => setShowNewReq(true)}>+ Tạo yêu cầu TD</button>
           : <button type="button" className="btn sm" onClick={() => setShowNewCand(true)}>+ Thêm ứng viên</button>}
@@ -403,6 +441,24 @@ export function ChecklistsPage() {
     } catch (e) { setMsg({ ok: false, text: e.message }) }
   }
 
+  useVinaPageExport({
+    screenKey: 'hr-checklists',
+    title: 'Onboarding & Offboarding Checklists',
+    onExportExcel: () => exportCurrentTable(
+      'xlsx',
+      'Onboarding & Offboarding Checklists',
+      ['Mã NV', 'Nhân viên', 'Phòng ban', 'Luồng', 'Tiêu đề Checklist', 'Tiến độ', 'Hạn hoàn tất', 'Trạng thái'],
+      (rows || []).map(cl => [cl.employeeCode || '', cl.employeeName || '', cl.dept || '', cl.flowTypeName || '', cl.title || '', `${cl.doneCount}/${cl.totalCount} (${cl.progressPct}%)`, cl.targetDate || '', cl.statusText || '']),
+      'Checklists'
+    ),
+    onExportPdf: () => exportCurrentTable(
+      'pdf',
+      'ONBOARDING & OFFBOARDING CHECKLISTS',
+      ['Nhân viên', 'Luồng', 'Tiêu đề Checklist', 'Tiến độ', 'Hạn hoàn tất', 'Trạng thái'],
+      (rows || []).map(cl => [`${cl.employeeName || ''} (${cl.employeeCode || ''})`, cl.flowTypeName || '', cl.title || '', `${cl.doneCount}/${cl.totalCount} (${cl.progressPct}%)`, cl.targetDate || '', cl.statusText || ''])
+    )
+  }, [rows])
+
   return (
     <>
       <div className="toolbar">
@@ -416,8 +472,6 @@ export function ChecklistsPage() {
           <option value="">— Tất cả luồng —</option>
           {CHECKFLOWS.map((f, i) => <option key={i} value={i}>{f}</option>)}
         </select>
-        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
-        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
         <button type="button" className="btn sm" onClick={() => setShowNew(true)}>+ Tạo Checklist</button>
       </div>
 
@@ -574,6 +628,24 @@ export function PerformanceOKR() {
     } catch (e) { setMsg({ ok: false, text: e.message }) }
   }
 
+  useVinaPageExport({
+    screenKey: 'hr-performance-okr',
+    title: 'Đánh giá Hiệu suất OKR / KPI',
+    onExportExcel: () => exportCurrentTable(
+      'xlsx',
+      'Đánh giá Hiệu suất OKR / KPI',
+      ['Chu kỳ', 'Mã NV', 'Nhân viên', 'Phòng ban', 'Mục tiêu OKR / KPI', 'Tự chấm', 'QL chấm', 'Tổng điểm', 'Xếp hạng', 'Trạng thái'],
+      (reviews || []).map(rv => [rv.cycleCode || '', rv.employeeCode || '', rv.employeeName || '', rv.dept || '', rv.objectiveTitle || '', Number(rv.selfScore || 0), Number(rv.managerScore || 0), Number(rv.finalScore || 0), rv.ratingGrade || '', rv.statusText || '']),
+      'DanhGiaOKR'
+    ),
+    onExportPdf: () => exportCurrentTable(
+      'pdf',
+      'ĐÁNH GIÁ HIỆU SUẤT OKR / KPI',
+      ['Chu kỳ', 'Nhân viên', 'Mục tiêu OKR / KPI', 'Tự chấm', 'QL chấm', 'Tổng / Hạng', 'Trạng thái'],
+      (reviews || []).map(rv => [rv.cycleCode || '', `${rv.employeeName || ''} (${rv.employeeCode || ''})`, rv.objectiveTitle || '', String(rv.selfScore || 0), String(rv.managerScore || 0), `${rv.finalScore || 0} (${rv.ratingGrade || ''})`, rv.statusText || ''])
+    )
+  }, [reviews])
+
   return (
     <>
       <div className="toolbar">
@@ -591,8 +663,6 @@ export function PerformanceOKR() {
           <option value="">— Trạng thái —</option>
           {PERFSTATUS.map((s, i) => <option key={i} value={i}>{s}</option>)}
         </select>
-        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
-        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
         <button type="button" className="btn sm" onClick={() => setShowNewRev(true)}>+ Tạo OKR/KPI</button>
       </div>
 

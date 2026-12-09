@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 
 export function Badge({ text, css }) {
   return <span className={`badge ${css || 'secondary'}`}>{text}</span>
@@ -15,9 +15,17 @@ export function Flash({ msg, onClose }) {
 }
 
 export function Modal({ title, onClose, wide, children, footer }) {
+  const downOnBackdrop = useRef(false)
   return (
-    <div className="modal-bg" onClick={onClose}>
-      <div className="modal" style={wide ? { maxWidth: 760 } : undefined} onClick={e => e.stopPropagation()}>
+    <div
+      className="modal-bg"
+      onMouseDown={e => { downOnBackdrop.current = e.target === e.currentTarget }}
+      onClick={e => {
+        if (downOnBackdrop.current && e.target === e.currentTarget) onClose()
+        downOnBackdrop.current = false
+      }}
+    >
+      <div className="modal" style={wide ? { maxWidth: 760 } : undefined}>
         <div className="modal-head"><h2>{title}</h2><button type="button" className="btn gray xs" onClick={onClose}>Đóng</button></div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
@@ -207,6 +215,7 @@ export function WorkflowStepper({ steps = [], currentIdx = 0 }) {
 
 export function CommandPalette({ open, onClose, items = [], onNavigate }) {
   const [q, setQ] = useState('')
+  const downOnBackdrop = useRef(false)
   useEffect(() => { if (!open) setQ('') }, [open])
   const filtered = useMemo(() => {
     const k = q.trim().toLowerCase()
@@ -215,8 +224,15 @@ export function CommandPalette({ open, onClose, items = [], onNavigate }) {
   }, [items, q])
   if (!open) return null
   return (
-    <div className="modal-bg top" onClick={onClose}>
-      <div className="modal cmd-modal" onClick={e => e.stopPropagation()}>
+    <div
+      className="modal-bg top"
+      onMouseDown={e => { downOnBackdrop.current = e.target === e.currentTarget }}
+      onClick={e => {
+        if (downOnBackdrop.current && e.target === e.currentTarget) onClose()
+        downOnBackdrop.current = false
+      }}
+    >
+      <div className="modal cmd-modal">
         <input autoFocus className="cmd-input" value={q} onChange={e => setQ(e.target.value)}
           placeholder="Tìm nhanh màn hình nhân sự, OT, hoa hồng, bảng lương… (Esc)" />
         <div className="cmd-list">
@@ -237,6 +253,7 @@ export function CommandPalette({ open, onClose, items = [], onNavigate }) {
 }
 
 export function DetailDrawer({ open, onClose, badge, title, subtitle, footer, children }) {
+  const downOnBackdrop = useRef(false)
   useEffect(() => {
     if (!open) return
     const h = (e) => { if (e.key === 'Escape') onClose() }
@@ -245,8 +262,15 @@ export function DetailDrawer({ open, onClose, badge, title, subtitle, footer, ch
   }, [open, onClose])
   if (!open) return null
   return (
-    <div className="detail-drawer-backdrop" onClick={onClose}>
-      <div className="detail-drawer" role="dialog" aria-modal="true" onClick={e => e.stopPropagation()}>
+    <div
+      className="detail-drawer-backdrop"
+      onMouseDown={e => { downOnBackdrop.current = e.target === e.currentTarget }}
+      onClick={e => {
+        if (downOnBackdrop.current && e.target === e.currentTarget) onClose()
+        downOnBackdrop.current = false
+      }}
+    >
+      <div className="detail-drawer" role="dialog" aria-modal="true">
         <div className="detail-drawer-head">
           <div style={{ minWidth: 0, flex: 1 }}>
             {badge && <div style={{ marginBottom: 4 }}>{badge}</div>}

@@ -67,4 +67,24 @@ public class ExportController(IHrExportService exportSvc) : ControllerBase
         var bytes = await exportSvc.ExportPayrollCostPdfAsync(period);
         return File(bytes, "application/pdf", $"MiniHR-ChiPhiCTC-{period ?? VnTime.CurrentPeriod}.pdf");
     }
+
+    [HttpPost("table.xlsx")]
+    [Produces("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")]
+    public IActionResult ExportTableExcel([FromBody] HrExportTableRequest req)
+    {
+        if (req.Columns is null || req.Columns.Count == 0)
+            return BadRequest(new { error = "Cần danh sách Columns." });
+        var bytes = exportSvc.ExportTableExcel(req);
+        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"MiniHR-Export-{VnTime.Today:yyyyMMdd}.xlsx");
+    }
+
+    [HttpPost("table.pdf")]
+    [Produces("application/pdf")]
+    public IActionResult ExportTablePdf([FromBody] HrExportTableRequest req)
+    {
+        if (req.Columns is null || req.Columns.Count == 0)
+            return BadRequest(new { error = "Cần danh sách Columns." });
+        var bytes = exportSvc.ExportTablePdf(req);
+        return File(bytes, "application/pdf", $"MiniHR-Export-{VnTime.Today:yyyyMMdd}.pdf");
+    }
 }

@@ -1,15 +1,21 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Routes, Route, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
-import { api, fmtMoney, fmtDate, EMPSTATUS, WAGEREGIONS, vnPeriodIso } from './api'
+import { api, downloadExport, exportCurrentTable, fmtMoney, fmtDate, EMPSTATUS, WAGEREGIONS, vnPeriodIso } from './api'
 import { Badge, CommandPalette, DataTablePager, DetailDrawer, EnterpriseDonutChart, Field, Flash, HorizontalBarChart, Icon, Modal } from './components/EnterprisePrimitives'
 import { Departments, OrgChartView, OrgsPage, StatutoryPoliciesPage } from './pages/OrgAndMasters'
 import { Attendance, LeaveDrawer, Leaves, Overtimes } from './pages/TimeAndLeave'
 import { Commissions, Payrolls } from './pages/PayrollAndCommissions'
 import { ReportsBI } from './pages/ReportsBI'
 import { ChecklistsPage, PerformanceOKR, RecruitmentATS } from './pages/RecruitmentAndPerformance'
-import { VinaCopilotDrawer } from './vinacore-ui/components/VinaCopilotDrawer.jsx'
-import { VinaConsentCheckbox, submitVinaConsent } from './vinacore-ui/components/VinaConsentCheckbox.jsx'
-import { VinaWorkflowMap } from './vinacore-ui/components/VinaWorkflowMap.jsx'
+import {
+  VinaCopilotDrawer,
+  VinaConsentCheckbox,
+  VinaPageExportProvider,
+  VinaWorkflowMap,
+  submitVinaConsent,
+  useVinaPageExport,
+  useVinaPageExportContext
+} from './vinacore-ui/index.js'
 
 const MODULES = [
   {
@@ -74,8 +80,73 @@ function ShellLayout({ externalRefresh = 0 }) {
   const [cTier1, setCTier1] = useState(false)
   const [cTier2, setCTier2] = useState(true)
   const [cBusy, setCBusy] = useState(false)
+  const [exportBusy, setExportBusy] = useState('')
+  const [session, setSession] = useState({
+    authenticated: false,
+    checked: false,
+    name: null,
+    email: null,
+    tenant: null,
+    roles: [],
+    ssoLoginUrl: '/api/auth/sso/login',
+    ssoRegisterUrl: 'https://minisso.onrender.com/register',
+    ssoPortalUrl: 'https://minisso.onrender.com/portal'
+  })
+  const consentDownOnBackdrop = useRef(false)
+  const { exportConfig } = useVinaPageExportContext()
   const loc = useLocation()
   const navigate = useNavigate()
+
+  const fetchSession = useCallback(async () => {
+    try {
+      const r = await fetch('/api/auth/session', { credentials: 'same-origin' })
+      if (r.ok) {
+        const data = await r.json()
+        setSession(prev => ({ ...prev, ...data, checked: true }))
+        return
+      }
+    } catch { /* ignore */ }
+    setSession(prev => ({ ...prev, checked: true }))
+  }, [])
+
+  useEffect(() => { fetchSession() }, [fetchSession])
+
+  const startSsoLogin = useCallback(() => {
+    const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`
+    const base = session?.ssoLoginUrl || '/api/auth/sso/login'
+    window.location.assign(`${base}?returnTo=${encodeURIComponent(returnTo)}`)
+  }, [session?.ssoLoginUrl])
+
+  const handleLogout = async () => {
+    let ssoLogoutUrl = null
+    try {
+      const res = await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' })
+      const data = await res.json().catch(() => ({}))
+      ssoLogoutUrl = data?.ssoLogoutUrl || null
+    } catch { /* ignore */ }
+    setSession(prev => ({ ...prev, authenticated: false, name: null, email: null, tenant: null, roles: [] }))
+    if (ssoLogoutUrl) window.location.assign(ssoLogoutUrl)
+  }
+
+  const handleTopExport = async (kind) => {
+    if (exportBusy) return
+    setExportBusy(kind)
+    try {
+      const handler = kind === 'xlsx' ? exportConfig?.onExportExcel : exportConfig?.onExportPdf
+      if (typeof handler === 'function') {
+        await handler()
+      } else if (kind === 'xlsx') {
+        await downloadExport(api.exportExcelUrl(), 'MiniHR-BaoCao.xlsx')
+      } else {
+        await downloadExport(api.exportPdfUrl(), 'MiniHR-BaoCao.pdf')
+      }
+      setShellOk({ ok: true, text: `Đã xuất ${kind === 'xlsx' ? 'Excel (.xlsx)' : 'PDF (.pdf)'}: ${exportConfig?.title || activeItem?.label || 'MiniHR'}.` })
+    } catch (e) {
+      setShellErr({ ok: false, text: e?.message || 'Xuất tệp thất bại.' })
+    } finally {
+      setExportBusy('')
+    }
+  }
 
   const flatItems = useMemo(() => MODULES.flatMap(m => m.items.map(it => ({ ...it, group: m.label, path: it.to }))), [])
   const activeMod = useMemo(() => MODULES.find(m => m.items.some(it => matchItem(it, loc.pathname))) || MODULES[3], [loc.pathname])
@@ -129,24 +200,54 @@ function ShellLayout({ externalRefresh = 0 }) {
             <div className="hr-brand-sub">Human Resources &amp; Payroll VN</div>
           </div>
         </NavLink>
-        <nav className="hr-top-tabs" aria-label="Phân hệ chính">
-          {MODULES.map(m => (
-            <button key={m.id} type="button" className={`hr-top-tab ${m.id === activeMod.id ? 'active' : ''}`}
-              onClick={() => { setNavFilter(''); if (!m.items.some(i => matchItem(i, loc.pathname))) navigate(m.items[0].to) }}>
-              <Icon name={m.icon} size={15} /><span>{m.label}</span>
-            </button>
-          ))}
-        </nav>
+        <div className="hr-top-context">
+          <span>{activeMod.label}</span>
+          <span style={{ opacity: 0.45 }}>/</span>
+          <strong>{activeItem?.label}</strong>
+        </div>
         <div className="hr-top-right">
+          <button
+            type="button"
+            className="hr-top-btn"
+            style={{ background: '#059669', borderColor: '#34d399' }}
+            disabled={!!exportBusy}
+            onClick={() => handleTopExport('xlsx')}
+            title={`Xuất Excel (.xlsx) · ${exportConfig?.title || activeItem?.label || 'MiniHR'}`}
+          >
+            <span>{exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}</span>
+          </button>
+          <button
+            type="button"
+            className="hr-top-btn"
+            style={{ background: '#0369a1', borderColor: '#38bdf8' }}
+            disabled={!!exportBusy}
+            onClick={() => handleTopExport('pdf')}
+            title={`In / Tải PDF · ${exportConfig?.title || activeItem?.label || 'MiniHR'}`}
+          >
+            <span>{exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}</span>
+          </button>
           <button type="button" className="hr-top-btn" onClick={() => setCmdOpen(true)}>
             <Icon name="search" size={14} /><span>Tìm nhanh</span><span className="hr-kbd">Ctrl+K</span>
           </button>
-          <button type="button" className="hr-top-btn" onClick={() => setConsentOpen(true)} title="Chính sách Bảo vệ Dữ liệu NĐ 13/2023">
-            <span>NĐ 13/2023</span>
-          </button>
-          <a href="https://minisso.onrender.com/portal" target="_blank" rel="noreferrer" className="hr-top-btn">
-            <span>Portal</span><Icon name="external" size={13} />
-          </a>
+          {session.authenticated ? (
+            <>
+              <span className="hr-top-btn" style={{ cursor: 'default' }}>
+                {session.tenant ? `[${session.tenant}] ` : ''}{session.name || session.email || 'Tài khoản'}
+              </span>
+              <button type="button" className="hr-top-btn" onClick={handleLogout}>
+                Đăng xuất
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" className="hr-top-btn" onClick={startSsoLogin}>
+                Đăng nhập MiniSSO
+              </button>
+              <a href={session.ssoRegisterUrl || 'https://minisso.onrender.com/register'} className="hr-top-btn">
+                Đăng ký
+              </a>
+            </>
+          )}
         </div>
       </header>
 
@@ -155,9 +256,14 @@ function ShellLayout({ externalRefresh = 0 }) {
         <aside className={`hr-sidebar ${collapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
           <div className="hr-sidebar-head">
             <span className="hr-sidebar-title">Quy trình 4 Tầng HR</span>
-            <button type="button" className="hr-collapse-btn" onClick={() => setCollapsed(v => !v)} aria-label="Thu gọn menu">
-              <Icon name={collapsed ? 'chevron-right' : 'chevron-left'} size={15} />
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button type="button" className="hr-collapse-btn" onClick={() => setCollapsed(v => !v)} aria-label="Thu gọn menu">
+                <Icon name={collapsed ? 'chevron-right' : 'chevron-left'} size={15} />
+              </button>
+              <button type="button" className="hr-collapse-btn hr-mobile-close" onClick={() => setMobileNavOpen(false)} aria-label="Đóng menu">
+                ✕
+              </button>
+            </div>
           </div>
           <div className="hr-sidebar-search">
             <input value={navFilter} onChange={e => setNavFilter(e.target.value)} placeholder="Lọc chức năng & Master..." />
@@ -196,8 +302,8 @@ function ShellLayout({ externalRefresh = 0 }) {
                   {orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
                 </select>
               </div>
-              <a href={api.exportExcelUrl()} className="btn xs ghost">Xuất Excel (.xlsx)</a>
-              <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn xs ghost">In / Tải PDF</a>
+              <button type="button" className="btn xs ghost" onClick={() => setConsentOpen(true)} title="Quyền riêng tư tự nguyện NĐ 13/2023">NĐ 13/2023</button>
+              <a href={session.ssoPortalUrl || 'https://minisso.onrender.com/portal'} target="_blank" rel="noreferrer" className="btn xs ghost">Portal ↗</a>
               <a href="/swagger" target="_blank" rel="noreferrer" className="btn xs ghost">Swagger</a>
             </div>
           </div>
@@ -212,8 +318,18 @@ function ShellLayout({ externalRefresh = 0 }) {
       <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} items={flatItems} onNavigate={p => navigate(p)} />
 
       {consentOpen && (
-        <div className="vc-modal-backdrop" role="dialog" aria-modal="true" aria-label="Quyền riêng tư NĐ 13/2023" onClick={() => setConsentOpen(false)}>
-          <div className="vc-modal" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="vc-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Quyền riêng tư NĐ 13/2023"
+          onMouseDown={(e) => { consentDownOnBackdrop.current = e.target === e.currentTarget }}
+          onClick={(e) => {
+            if (consentDownOnBackdrop.current && e.target === e.currentTarget) setConsentOpen(false)
+            consentDownOnBackdrop.current = false
+          }}
+        >
+          <div className="vc-modal">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <h3 style={{ margin: 0, fontSize: 16 }}>Quyền riêng tư &amp; Đồng thuận NĐ 13/2023/NĐ-CP</h3>
               <button type="button" className="vc-btn" onClick={() => setConsentOpen(false)}>Đóng</button>
@@ -351,6 +467,13 @@ function Dashboard() {
   }
 
   const approvalPending = (d.pendingLeaves || 0) + (d.pendingOvertimes || 0)
+  const dashExportConfig = useMemo(() => ({
+    screenKey: 'hr-dashboard',
+    title: 'Bảng điều khiển Nhân sự & Tiền lương MiniHR',
+    onExportExcel: () => downloadExport(api.exportExcelUrl(), 'MiniHR-TongQuan.xlsx'),
+    onExportPdf: () => downloadExport(api.exportPdfUrl(), 'MiniHR-TongQuan.pdf')
+  }), [])
+  useVinaPageExport(dashExportConfig, [dashExportConfig])
   const workflowSteps = [
     {
       id: 'b1',
@@ -446,8 +569,6 @@ function Dashboard() {
         <div><h1>Tổng quan Nhân sự &amp; Tiền lương</h1><div className="muted">Theo dõi quân số, chuyên cần tháng {period}, đơn nghỉ phép / OT chờ duyệt và quỹ lương thực nhận.</div></div>
         <div className="sp" />
         <NavLink to="/reports" className="btn ghost sm">Báo cáo BI CTC</NavLink>
-        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
-        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
       </div>
       <VinaWorkflowMap
         title="Luồng Nhân sự & Tiền lương VN 2026 (7 Bước Đầu – Cuối)"
@@ -525,6 +646,22 @@ function Employees() {
   useEffect(() => { load(page, pageSize) }, [dept, page, pageSize])
   useEffect(() => { api.departments().then(r => setDepts(r.data || [])).catch(e => setMsg({ ok: false, text: e.message })) }, [])
 
+  const empExportConfig = useMemo(() => {
+    const title = 'Hồ sơ Nhân viên & Hợp đồng Lao động'
+    const columns = ['Mã NV', 'Họ và tên', 'Chức vụ', 'Phòng ban', 'Vùng lương', 'NPT', 'Lương CB', 'Lương BH', 'Trạng thái']
+    const tableRows = (rows || []).map(e => [
+      e.code || '', e.fullName || '', e.position || '', e.dept || '',
+      `Vùng ${e.wageRegion || 1}`, e.dependentsCount || 0, Number(e.baseSalary || 0), Number(e.insuranceSalary || 0), e.statusText || ''
+    ])
+    return {
+      screenKey: 'hr-employees',
+      title,
+      onExportExcel: () => exportCurrentTable('xlsx', title, columns, tableRows, 'NhanVien'),
+      onExportPdf: () => exportCurrentTable('pdf', title, columns, tableRows)
+    }
+  }, [rows])
+  useVinaPageExport(empExportConfig, [empExportConfig])
+
   return (
     <>
       <div className="toolbar">
@@ -533,8 +670,6 @@ function Employees() {
         <select style={{ maxWidth: 170 }} value={dept} onChange={e => { setDept(e.target.value); setPage(1) }}><option value="">— Phòng ban —</option>{depts.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
         <input style={{ maxWidth: 210 }} placeholder="Tìm tên / mã / SĐT…" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && load(1, pageSize)} />
         <button type="button" className="btn ghost sm" onClick={() => load(1, pageSize)}>Tìm</button>
-        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
-        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
         <button type="button" className="btn sm" onClick={() => setShowNew(true)}>+ Thêm NV</button>
       </div>
       <Flash msg={msg} onClose={() => setMsg(null)} />
@@ -759,7 +894,7 @@ export default function App() {
   const [copilotToast, setCopilotToast] = useState(null)
 
   return (
-    <>
+    <VinaPageExportProvider>
       <Routes>
         <Route path="/" element={<ShellLayout externalRefresh={copilotRefresh} />}>
           <Route index element={<Dashboard />} />
@@ -807,6 +942,7 @@ export default function App() {
         botName="HrCopilot"
         roleLabel="C&B · Tuyển dụng · Nhân viên"
         providerLabel="Gemini 3.5 Flash AI"
+        ssoLoginUrl="/api/auth/sso/login"
         suggestedPrompts={[
           'Kiểm tra phép năm của nhân viên NV0002',
           'Tính thử lương NET/GROSS mức lương 25 triệu 1 người phụ thuộc',
@@ -822,6 +958,6 @@ export default function App() {
           }
         }}
       />
-    </>
+    </VinaPageExportProvider>
   )
 }

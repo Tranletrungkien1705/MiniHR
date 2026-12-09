@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
-import { api, fmtDate, fmtMoney, LEAVETYPES, LEAVESESSIONS, LSTATUS, OTTYPES, OTSTATUS, vnPeriodIso, vnTodayIso } from '../api'
+import { api, exportCurrentTable, fmtDate, fmtMoney, LEAVETYPES, LEAVESESSIONS, LSTATUS, OTTYPES, OTSTATUS, vnPeriodIso, vnTodayIso } from '../api'
 import { Badge, DataTablePager, DetailDrawer, Field, Flash, Icon, Modal, WorkflowStepper } from '../components/EnterprisePrimitives'
+import { useVinaPageExport } from '../vinacore-ui/index.js'
 
 export function Attendance() {
   const [emps, setEmps] = useState([])
@@ -78,6 +79,72 @@ export function Attendance() {
   const STCSS = ['success', 'warning', 'danger', 'info']
   const hm = (s) => s ? new Date(s).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '—'
 
+  useVinaPageExport({
+    screenKey: `hr-attendance-${tab}`,
+    title: tab === 'log'
+      ? `Nhật ký Chấm công Tháng ${period}`
+      : tab === 'shifts'
+        ? `Ca làm việc & Lịch Phân ca Kỳ ${period}`
+        : `Chấm công Hôm nay (${today})`,
+    onExportExcel: () => {
+      if (tab === 'log') {
+        return exportCurrentTable(
+          'xlsx',
+          `Nhật ký Chấm công Tháng ${period}`,
+          ['Ngày công', 'Nhân viên', 'Giờ vào', 'Giờ ra', 'Giờ công', 'Đi trễ (phút)', 'Trạng thái', 'Ghi chú'],
+          (attLog || []).map(a => [a.workDate || '', a.employeeName || '', hm(a.checkIn), hm(a.checkOut), a.workHours || 0, a.lateMinutes || 0, ST[a.status] || '', a.note || '']),
+          'NhatKyCong'
+        )
+      }
+      if (tab === 'shifts') {
+        return exportCurrentTable(
+          'xlsx',
+          `Lịch Phân ca Nhân viên Kỳ ${period}`,
+          ['Ngày', 'Mã NV', 'Nhân viên', 'Phòng ban', 'Ca áp dụng', 'Khung giờ', 'Loại ngày'],
+          (schedules || []).map(sc => [sc.workDate || '', sc.employeeCode || '', sc.employeeName || '', sc.dept || '', `${sc.shiftCode} · ${sc.shiftName}`, sc.shiftTime || '', sc.isDayOff ? 'Nghỉ tuần' : 'Làm việc']),
+          'LichPhanCa'
+        )
+      }
+      return exportCurrentTable(
+        'xlsx',
+        `Chấm công Hôm nay (${today})`,
+        ['Mã NV', 'Nhân viên', 'Phòng ban', 'Giờ vào', 'Giờ ra', 'Giờ công', 'Đi trễ (phút)', 'Trạng thái'],
+        (emps || []).map(e => {
+          const a = todayOf(e.id)
+          return [e.code || '', e.fullName || '', e.dept || '', hm(a?.checkIn), hm(a?.checkOut), a?.workHours || 0, a?.lateMinutes || 0, a ? ST[a.status] : 'Chưa chấm']
+        }),
+        'ChamCongHomNay'
+      )
+    },
+    onExportPdf: () => {
+      if (tab === 'log') {
+        return exportCurrentTable(
+          'pdf',
+          `NHẬT KÝ CHẤM CÔNG THÁNG ${period}`,
+          ['Ngày công', 'Nhân viên', 'Giờ vào', 'Giờ ra', 'Giờ công', 'Đi trễ', 'Trạng thái'],
+          (attLog || []).map(a => [a.workDate || '', a.employeeName || '', hm(a.checkIn), hm(a.checkOut), String(a.workHours || 0), `${a.lateMinutes || 0}p`, ST[a.status] || ''])
+        )
+      }
+      if (tab === 'shifts') {
+        return exportCurrentTable(
+          'pdf',
+          `LỊCH PHÂN CA NHÂN VIÊN KỲ ${period}`,
+          ['Ngày', 'Mã NV', 'Nhân viên', 'Phòng ban', 'Ca áp dụng', 'Khung giờ', 'Trạng thái'],
+          (schedules || []).map(sc => [sc.workDate || '', sc.employeeCode || '', sc.employeeName || '', sc.dept || '', `${sc.shiftCode} · ${sc.shiftName}`, sc.shiftTime || '', sc.isDayOff ? 'Nghỉ tuần' : 'Làm việc'])
+        )
+      }
+      return exportCurrentTable(
+        'pdf',
+        `CHẤM CÔNG HÔM NAY (${today})`,
+        ['Mã NV', 'Nhân viên', 'Phòng ban', 'Giờ vào', 'Giờ ra', 'Giờ công', 'Trạng thái'],
+        (emps || []).map(e => {
+          const a = todayOf(e.id)
+          return [e.code || '', e.fullName || '', e.dept || '', hm(a?.checkIn), hm(a?.checkOut), String(a?.workHours || '—'), a ? ST[a.status] : 'Chưa chấm']
+        })
+      )
+    }
+  }, [tab, emps, attAll, attLog, schedules, period, today])
+
   return (
     <>
       <div className="toolbar">
@@ -88,8 +155,6 @@ export function Attendance() {
         <div className="sp" />
         <button type="button" className="btn ghost sm" onClick={() => setShowShiftModal(true)}>+ Thêm Ca</button>
         <button type="button" className="btn sm" onClick={() => setShowAssignModal(true)}>+ Phân ca</button>
-        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
-        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
       </div>
       {sum && (
         <div className="kpi-grid">
@@ -341,6 +406,24 @@ export function Leaves() {
     } catch (e) { setMsg({ ok: false, text: e.message }) }
   }
 
+  useVinaPageExport({
+    screenKey: 'hr-leaves',
+    title: 'Quản lý Đơn xin Nghỉ phép',
+    onExportExcel: () => exportCurrentTable(
+      'xlsx',
+      'Quản lý Đơn xin Nghỉ phép',
+      ['Mã NV', 'Nhân viên', 'Loại phép', 'Ca nghỉ', 'Từ ngày', 'Đến ngày', 'Số ngày công', 'Lý do', 'Trạng thái'],
+      (rows || []).map(l => [l.employeeCode || '', l.employee || '', l.type || '', l.sessionText || 'Cả ngày', fmtDate(l.fromDate), fmtDate(l.toDate), Number(l.days || 0), l.reason || '', l.statusText || '']),
+      'NghiPhep'
+    ),
+    onExportPdf: () => exportCurrentTable(
+      'pdf',
+      'DANH SÁCH ĐƠN XIN NGHỈ PHÉP',
+      ['Mã NV', 'Nhân viên', 'Loại phép', 'Thời gian', 'Ngày công', 'Lý do', 'Trạng thái'],
+      (rows || []).map(l => [l.employeeCode || '', l.employee || '', l.type || '', `${fmtDate(l.fromDate)} - ${fmtDate(l.toDate)}`, String(l.days || 0), l.reason || '—', l.statusText || ''])
+    )
+  }, [rows])
+
   return (
     <>
       <div className="toolbar">
@@ -355,8 +438,6 @@ export function Leaves() {
           <option value="">— Trạng thái —</option>
           {LSTATUS.map((s, i) => <option key={i} value={i}>{s}</option>)}
         </select>
-        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
-        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
         <button type="button" className="btn sm" onClick={() => setShow(true)}>+ Tạo đơn</button>
       </div>
       <Flash msg={msg} onClose={() => setMsg(null)} />
@@ -497,6 +578,63 @@ export function Overtimes() {
   const approvedValue = rows.filter(x => x.status === 3).reduce((a, b) => a + Number(b.estPay || 0), 0)
   const nearCapCount = rows.filter(x => x.exceedsMonthlyCap || x.exceedsYtdCap || x.monthHours >= 32).length
 
+  useVinaPageExport({
+    screenKey: `hr-overtimes-${otTab}`,
+    title: otTab === 'calc' ? 'Bảng tính Tiền Làm thêm giờ & Miễn thuế TNCN' : 'Quản lý Đơn Làm thêm giờ (OT)',
+    onExportExcel: () => {
+      if (otTab === 'calc' && calcOut) {
+        return exportCurrentTable(
+          'xlsx',
+          'Bảng tính Tiền Làm thêm giờ (BLLĐ 2019)',
+          ['Khoản mục', 'Số tiền / Giá trị'],
+          [
+            ['Đơn giá 1 giờ công', Number(calcOut.hourlyRate || 0)],
+            ['Tổng giờ tăng ca', Number(calcOut.totalHours || 0)],
+            ['OT 150% (Ngày thường)', Number(calcOut.ot150Pay || 0)],
+            ['OT 200% (Cuối tuần)', Number(calcOut.ot200Pay || 0)],
+            ['OT 300% (Lễ / Tết)', Number(calcOut.ot300Pay || 0)],
+            ['Phụ cấp ca đêm (+30%)', Number(calcOut.nightShiftBonus || 0)],
+            ['Tổng thu nhập OT', Number(calcOut.totalOtPay || 0)],
+            ['Phần miễn thuế TNCN', Number(calcOut.exemptOtAmount || 0)],
+            ['Phần tính thuế TNCN', Number(calcOut.taxableOtAmount || 0)]
+          ],
+          'MayTinhOT'
+        )
+      }
+      return exportCurrentTable(
+        'xlsx',
+        'Danh sách Đơn Làm thêm giờ (OT)',
+        ['Ngày OT', 'Mã NV', 'Nhân viên', 'Loại OT', 'Số giờ', 'Hệ số', 'Ước tính', 'Tháng (h)', 'Năm (h)', 'Trạng thái'],
+        (rows || []).map(o => [o.workDate || '', o.employeeCode || '', o.employee || '', o.otTypeName || '', Number(o.hours || 0), Number(o.multiplier || 1), Number(o.estPay || 0), Number(o.monthHours || 0), Number(o.ytdHours || 0), o.statusText || '']),
+        'LamThemGio'
+      )
+    },
+    onExportPdf: () => {
+      if (otTab === 'calc' && calcOut) {
+        return exportCurrentTable(
+          'pdf',
+          'BẢNG TÍNH TIỀN LÀM THÊM GIỜ & MIỄN THUẾ TNCN',
+          ['Khoản mục', 'Giá trị'],
+          [
+            ['Đơn giá 1 giờ công', fmtMoney(calcOut.hourlyRate)],
+            ['Tổng giờ tăng ca', `${calcOut.totalHours} giờ`],
+            ['OT 150% / 200% / 300%', `${fmtMoney(calcOut.ot150Pay)} / ${fmtMoney(calcOut.ot200Pay)} / ${fmtMoney(calcOut.ot300Pay)}`],
+            ['Phụ cấp ca đêm (+30%)', fmtMoney(calcOut.nightShiftBonus)],
+            ['Tổng thu nhập OT', fmtMoney(calcOut.totalOtPay)],
+            ['Phần miễn thuế TNCN', fmtMoney(calcOut.exemptOtAmount)],
+            ['Phần tính thuế TNCN', fmtMoney(calcOut.taxableOtAmount)]
+          ]
+        )
+      }
+      return exportCurrentTable(
+        'pdf',
+        'DANH SÁCH ĐƠN LÀM THÊM GIỜ (OT)',
+        ['Ngày OT', 'Nhân viên', 'Loại OT', 'Giờ', 'Ước tính', 'Lũy kế Tháng/Năm', 'Trạng thái'],
+        (rows || []).map(o => [o.workDate || '', `${o.employee || ''} (${o.employeeCode || ''})`, o.otTypeName || '', `${o.hours}h (x${o.multiplier})`, fmtMoney(o.estPay || 0), `${o.monthHours}/40h · ${o.ytdHours}/200h`, o.statusText || ''])
+      )
+    }
+  }, [otTab, rows, calcOut])
+
   return (
     <>
       <div className="toolbar">
@@ -511,8 +649,6 @@ export function Overtimes() {
           <option value="">— Trạng thái —</option>
           {OTSTATUS.map((s, i) => <option key={i} value={i}>{s}</option>)}
         </select>
-        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
-        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
         <button type="button" className="btn sm" onClick={() => setShowNew(true)}>+ Đăng ký OT</button>
       </div>
 

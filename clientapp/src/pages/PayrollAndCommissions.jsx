@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
-import { api, COMMMODES, COMMSTATUS, fmtDate, fmtMoney, vnPeriodIso, WAGEREGIONS } from '../api'
+import { api, COMMMODES, COMMSTATUS, exportCurrentTable, fmtDate, fmtMoney, vnPeriodIso, WAGEREGIONS } from '../api'
 import { Badge, DataTablePager, DetailDrawer, Field, Flash, Icon, Modal, WorkflowStepper } from '../components/EnterprisePrimitives'
+import { useVinaPageExport } from '../vinacore-ui/index.js'
 
 export function Payrolls() {
   const [tab, setTab] = useState('runs')
@@ -30,6 +31,24 @@ export function Payrolls() {
     } catch (e) { setMsg({ ok: false, text: e.message }) }
   }
 
+  useVinaPageExport({
+    screenKey: `hr-payrolls-${tab}`,
+    title: tab === 'sim' ? 'Giả lập Lương Gross sang Net VN 2026' : 'Danh sách Kỳ Bảng lương & Chi phí CTC',
+    onExportExcel: () => exportCurrentTable(
+      'xlsx',
+      'Danh sách Kỳ Bảng lương & Chi phí CTC',
+      ['Kỳ lương', 'Số NV', 'Tổng Gross', 'Tổng thực nhận (Net)', 'Tổng chi DN (CTC)', 'Ngày tạo', 'Trạng thái'],
+      (rows || []).map(p => [p.period || '', p.lines || 0, Number(p.totalGross || 0), Number(p.total || 0), Number(p.totalEmployerCost || 0), fmtDate(p.createdAt), p.closed ? 'Đã chốt' : 'Đang mở']),
+      'BangLuong'
+    ),
+    onExportPdf: () => exportCurrentTable(
+      'pdf',
+      'DANH SÁCH KỲ BẢNG LƯƠNG & TỔNG CHI CTC',
+      ['Kỳ lương', 'Số NV', 'Tổng Gross', 'Thực nhận (Net)', 'Tổng chi CTC', 'Trạng thái'],
+      (rows || []).map(p => [p.period || '', String(p.lines || 0), fmtMoney(p.totalGross || 0), fmtMoney(p.total || 0), fmtMoney(p.totalEmployerCost || 0), p.closed ? 'Đã chốt' : 'Đang mở'])
+    )
+  }, [tab, rows])
+
   return (
     <>
       <div className="toolbar">
@@ -38,8 +57,6 @@ export function Payrolls() {
           <div className="muted">Tính pro-rata công chuẩn 26, OT miễn thuế vượt, hoa hồng, trần BHXH 46.8M, BHTN theo vùng I–IV, TNCN 7 bậc &amp; NSDLĐ 23.5%.</div>
         </div>
         <div className="sp" />
-        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
-        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
         {tab === 'runs' && (
           <>
             <input type="month" value={period} onChange={e => setPeriod(e.target.value)} style={{ maxWidth: 165 }} />
@@ -127,8 +144,31 @@ function PayrollDrawer({ id, onClose, onUpdated }) {
       footer={p && (
         <>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
-            <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => exportCurrentTable(
+                'xlsx',
+                `Bảng lương chi tiết kỳ ${p.period}`,
+                ['Nhân viên', 'Công', 'Lương PR', 'OT', 'Hoa hồng', 'Phụ cấp', 'BH 10.5%', 'TNCN', 'Thực nhận', 'CTC (DN)'],
+                (p.lines || []).map(l => [l.employeeName, `${l.paidDays}/${l.standardDays}`, Number(l.baseSalary || 0), Number(l.overtimePay || 0), Number(l.commissionAmount || 0), Number((l.mealAllowance || 0) + (l.taxableAllowances || 0)), Number(l.totalEmpIns || 0), Number(l.pitTax || 0), Number(l.net || 0), Number(l.totalEmployerCost || 0)]),
+                `Luong_${p.period}`
+              ).catch(e => setErr(e.message))}
+            >
+              Xuất Excel (.xlsx)
+            </button>
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => exportCurrentTable(
+                'pdf',
+                `CHI TIẾT BẢNG LƯƠNG KỲ ${p.period}`,
+                ['Nhân viên', 'Công', 'Lương PR', 'OT', 'Hoa hồng', 'BH 10.5%', 'TNCN', 'Thực nhận', 'CTC'],
+                (p.lines || []).map(l => [l.employeeName, `${l.paidDays}/${l.standardDays}`, fmtMoney(l.baseSalary), fmtMoney(l.overtimePay), fmtMoney(l.commissionAmount), fmtMoney(l.totalEmpIns), fmtMoney(l.pitTax), fmtMoney(l.net), fmtMoney(l.totalEmployerCost)])
+              ).catch(e => setErr(e.message))}
+            >
+              In / Tải PDF
+            </button>
             <a href={api.exportPayrollUrl(p.id)} className="btn ghost sm">Xuất CSV</a>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
@@ -392,6 +432,47 @@ export function Commissions() {
     catch (e) { setMsg({ ok: false, text: e.message }) }
   }
 
+  useVinaPageExport({
+    screenKey: `hr-commissions-${tab}`,
+    title: tab === 'policies'
+      ? 'Chính sách Hoa hồng Bậc thang Sales & KTV'
+      : 'Bảng kê Hoa hồng Sales & Kỹ thuật viên',
+    onExportExcel: () => {
+      if (tab === 'policies') {
+        return exportCurrentTable(
+          'xlsx',
+          'Chính sách Hoa hồng Bậc thang Sales & KTV',
+          ['Mã CS', 'Tên chính sách', 'Mô hình', 'Ngưỡng B1 / Giá giờ', 'Ngưỡng B2 / HS CL', 'Ngưỡng B3 / Phạt'],
+          (policies || []).map(p => [p.code || '', p.name || '', p.mode === 0 ? 'Sales / TMĐT' : 'KTV Xưởng', p.mode === 0 ? `>=${p.tier1ThresholdPct}% -> ${p.tier1RatePct}%` : `${fmtMoney(p.defaultSkillHourlyRate)}/h`, p.mode === 0 ? `>=${p.tier2ThresholdPct}% -> ${p.tier2RatePct}%` : `x${p.qualityBonusMultiplier}`, p.mode === 0 ? `>=${p.tier3ThresholdPct}% -> ${p.tier3RatePct}%` : `-${fmtMoney(p.comebackPenaltyPerRo)}/ca`]),
+          'ChinhSachHoaHong'
+        )
+      }
+      return exportCurrentTable(
+        'xlsx',
+        'Bảng kê Hoa hồng Sales & KTV',
+        ['Kỳ', 'Mã NV', 'Nhân viên', 'Phòng ban', 'Mô hình', 'Doanh số thuần / Giờ', 'Đạt Target / HS', 'Hoa hồng thực chi', 'Trạng thái'],
+        (rows || []).map(c => [c.period || '', c.employeeCode || '', c.employee || '', c.dept || '', c.modeName || '', c.mode === 0 ? Number(c.netRevenue || 0) : `${c.standardBillableHours}h`, c.mode === 0 ? `${c.attainmentPct}% (${c.appliedRatePct}%)` : `x${c.qualityMultiplier}`, Number(c.finalAmount || 0), c.statusText || '']),
+        'HoaHong'
+      )
+    },
+    onExportPdf: () => {
+      if (tab === 'policies') {
+        return exportCurrentTable(
+          'pdf',
+          'CHÍNH SÁCH HOA HỒNG BẬC THANG SALES & KTV',
+          ['Mã CS', 'Tên chính sách', 'Mô hình', 'Bậc 1 / Đơn giá', 'Bậc 2 / HS CL', 'Bậc 3 / Phạt'],
+          (policies || []).map(p => [p.code || '', p.name || '', p.mode === 0 ? 'Sales' : 'KTV', p.mode === 0 ? `>=${p.tier1ThresholdPct}% -> ${p.tier1RatePct}%` : `${fmtMoney(p.defaultSkillHourlyRate)}/h`, p.mode === 0 ? `>=${p.tier2ThresholdPct}% -> ${p.tier2RatePct}%` : `x${p.qualityBonusMultiplier}`, p.mode === 0 ? `>=${p.tier3ThresholdPct}% -> ${p.tier3RatePct}%` : `-${fmtMoney(p.comebackPenaltyPerRo)}/ca`])
+        )
+      }
+      return exportCurrentTable(
+        'pdf',
+        'BẢNG KÊ HOA HỒNG SALES & KỸ THUẬT VIÊN',
+        ['Kỳ', 'Nhân viên', 'Mô hình', 'Cơ sở tính', 'Target / HS', 'Hoa hồng', 'Trạng thái'],
+        (rows || []).map(c => [c.period || '', `${c.employee || ''} (${c.employeeCode || ''})`, c.modeName || '', c.mode === 0 ? fmtMoney(c.netRevenue) : `${c.standardBillableHours}h`, c.mode === 0 ? `${c.attainmentPct}% (${c.appliedRatePct}%)` : `x${c.qualityMultiplier}`, fmtMoney(c.finalAmount), c.statusText || ''])
+      )
+    }
+  }, [tab, rows, policies])
+
   return (
     <>
       <div className="toolbar">
@@ -400,8 +481,6 @@ export function Commissions() {
           <div className="muted">Tính doanh số thuần sau hoàn COD theo bậc thang lũy tiến &amp; lương sản phẩm giờ công KTV; duyệt để đưa vào Bảng lương.</div>
         </div>
         <div className="sp" />
-        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
-        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
       </div>
 
       <div className="hr-tabs">

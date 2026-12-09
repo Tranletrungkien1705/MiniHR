@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
-import { api, fmtDate, fmtMoney } from '../api'
+import { api, downloadExport, exportCurrentTable, fmtDate, fmtMoney } from '../api'
 import { Badge, DataTablePager, EnterpriseDonutChart, Flash, HorizontalBarChart, Icon } from '../components/EnterprisePrimitives'
+import { useVinaPageExport } from '../vinacore-ui/index.js'
 
 export function ReportsBI({ initialTab = 'ctc' }) {
   const [tab, setTab] = useState(initialTab)
@@ -44,6 +45,45 @@ export function ReportsBI({ initialTab = 'ctc' }) {
   useEffect(() => { load(period) }, [])
   useEffect(() => { loadAudits(auditPage, auditPageSize) }, [auditPage, auditPageSize])
 
+  const activePeriod = rep?.period || comp?.period || period || ''
+  useVinaPageExport({
+    screenKey: `hr-reports-${tab}`,
+    title: tab === 'bhxh'
+      ? `BHXH D02-LT & Thuế TNCN 05/KK (${activePeriod})`
+      : tab === 'audit'
+        ? 'Nhật ký Kiểm toán Nhạy cảm HR'
+        : `Báo cáo BI Chi phí Nhân sự CTC (${activePeriod})`,
+    onExportExcel: () => {
+      if (tab === 'bhxh') {
+        return downloadExport(api.exportBhxhPitExcelUrl(activePeriod), `MiniHR-BHXH-TNCN-${activePeriod || 'ky'}.xlsx`)
+      }
+      if (tab === 'audit') {
+        return exportCurrentTable(
+          'xlsx',
+          'Nhật ký Kiểm toán Nhạy cảm HR',
+          ['Thời gian', 'Tác nhân', 'Hành động', 'Đối tượng', 'Chi tiết'],
+          (audits || []).map(a => [fmtDate(a.createdAt), a.actor || '', a.action || '', `${a.entityName} #${a.entityId}`, a.summary || '']),
+          'NhatKyKiemToan'
+        )
+      }
+      return downloadExport(api.exportPayrollCostExcelUrl(activePeriod), `MiniHR-ChiPhiCTC-${activePeriod || 'ky'}.xlsx`)
+    },
+    onExportPdf: () => {
+      if (tab === 'bhxh') {
+        return downloadExport(api.exportBhxhPitPdfUrl(activePeriod), `MiniHR-BHXH-TNCN-${activePeriod || 'ky'}.pdf`)
+      }
+      if (tab === 'audit') {
+        return exportCurrentTable(
+          'pdf',
+          'NHẬT KÝ KIỂM TOÁN NHẠY CẢM HR',
+          ['Thời gian', 'Tác nhân', 'Hành động', 'Đối tượng', 'Chi tiết'],
+          (audits || []).map(a => [fmtDate(a.createdAt), a.actor || '', a.action || '', `${a.entityName} #${a.entityId}`, a.summary || ''])
+        )
+      }
+      return downloadExport(api.exportPayrollCostPdfUrl(activePeriod), `MiniHR-ChiPhiCTC-${activePeriod || 'ky'}.pdf`)
+    }
+  }, [tab, activePeriod, audits])
+
   if (!rep) return <div className="card"><Flash msg={msg} onClose={() => setMsg(null)} /><p className="muted">Đang tổng hợp báo cáo BI chi phí nhân sự…</p></div>
 
   const deptBars = (rep.byDepartment || []).filter(d => d.totalCtc > 0 || d.headcount > 0)
@@ -71,8 +111,6 @@ export function ReportsBI({ initialTab = 'ctc' }) {
         </div>
         <div className="sp" />
         <input type="month" value={period} onChange={e => { setPeriod(e.target.value); load(e.target.value) }} style={{ maxWidth: 155 }} />
-        <a href={tab === 'bhxh' ? api.exportBhxhPitExcelUrl(rep.period) : api.exportPayrollCostExcelUrl(rep.period)} className="btn ghost sm">Xuất Excel (.xlsx)</a>
-        <a href={tab === 'bhxh' ? api.exportBhxhPitPdfUrl(rep.period) : api.exportPayrollCostPdfUrl(rep.period)} target="_blank" rel="noreferrer" className="btn sm">In / Tải PDF</a>
       </div>
 
       <div className="hr-tabs">

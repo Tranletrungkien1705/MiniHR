@@ -1,6 +1,15 @@
-import React, { useEffect, useState } from 'react'
-import { api, fmtMoney, fmtDate } from '../api'
+import React, { useEffect, useMemo, useState } from 'react'
+import { api, exportCurrentTable, fmtMoney, fmtDate } from '../api'
 import { Badge, DataTablePager, DetailDrawer, Field, Flash, Modal } from '../components/EnterprisePrimitives'
+import { useVinaPageExport } from '../vinacore-ui/index.js'
+
+function flattenOrgNodes(nodes, acc = []) {
+  for (const n of (nodes || [])) {
+    acc.push(n)
+    if (n.children?.length) flattenOrgNodes(n.children, acc)
+  }
+  return acc
+}
 
 function OrgTreeBranch({ node, onSelect, level = 0 }) {
   const budget = node.budgetHeadcount || node.headcount || 1
@@ -49,6 +58,25 @@ export function OrgChartView({ onDeptClick }) {
   const load = () => api.deptTree().then(r => setTree(r.data || [])).catch(e => setMsg({ ok: false, text: e.message }))
   useEffect(() => { load() }, [])
 
+  const flatDepts = useMemo(() => flattenOrgNodes(tree), [tree])
+  useVinaPageExport({
+    screenKey: 'hr-org-chart',
+    title: 'Sơ đồ Tổ chức & Định biên Nhân sự',
+    onExportExcel: () => exportCurrentTable(
+      'xlsx',
+      'Sơ đồ Tổ chức & Định biên Nhân sự',
+      ['Mã PB', 'Tên phòng ban', 'Trưởng bộ phận', 'Cost Center', 'Quân số', 'Định biên', 'Chi phí lương CTC'],
+      flatDepts.map(d => [d.code || '', d.name || '', d.managerName || '—', d.costCenterCode || `CC-${d.code}`, d.headcount || 0, d.budgetHeadcount || 0, Number(d.payrollCost || 0)]),
+      'SoDoToChuc'
+    ),
+    onExportPdf: () => exportCurrentTable(
+      'pdf',
+      'SƠ ĐỒ TỔ CHỨC & ĐỊNH BIÊN NHÂN SỰ',
+      ['Mã PB', 'Tên phòng ban', 'Trưởng bộ phận', 'Cost Center', 'Quân số', 'Định biên', 'Chi phí lương CTC'],
+      flatDepts.map(d => [d.code || '', d.name || '', d.managerName || '—', d.costCenterCode || `CC-${d.code}`, String(d.headcount || 0), String(d.budgetHeadcount || 0), fmtMoney(d.payrollCost || 0)])
+    )
+  }, [flatDepts])
+
   const handleClick = (d) => {
     if (onDeptClick) { onDeptClick(d); return }
     setSel(d)
@@ -63,8 +91,6 @@ export function OrgChartView({ onDeptClick }) {
           <div className="muted">Cây phân cấp phòng ban, người phụ trách, định biên quân số và chi phí lương theo Cost Center.</div>
         </div>
         <div className="sp" />
-        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
-        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
         <button type="button" className="btn ghost sm" onClick={load}>Làm mới</button>
       </div>
       <Flash msg={msg} onClose={() => setMsg(null)} />
@@ -100,6 +126,27 @@ export function OrgChartView({ onDeptClick }) {
       </DetailDrawer>
     </>
   )
+}
+
+function DeptListExportBridge({ rows }) {
+  useVinaPageExport({
+    screenKey: 'hr-departments',
+    title: 'Danh sách Phòng ban & Cost Center',
+    onExportExcel: () => exportCurrentTable(
+      'xlsx',
+      'Danh sách Phòng ban & Cost Center',
+      ['Mã PB', 'Tên phòng ban', 'Phòng ban cha', 'Trưởng BP', 'Cost Center', 'Quân số', 'Định biên'],
+      (rows || []).map(d => [d.code || '', d.name || '', d.parentDeptName || '—', d.managerName || '—', d.costCenterCode || `CC-${d.code}`, d.headcount || 0, d.budgetHeadcount || 0]),
+      'PhongBan'
+    ),
+    onExportPdf: () => exportCurrentTable(
+      'pdf',
+      'DANH SÁCH PHÒNG BAN & COST CENTER',
+      ['Mã PB', 'Tên phòng ban', 'Phòng ban cha', 'Trưởng BP', 'Cost Center', 'Quân số / ĐB'],
+      (rows || []).map(d => [d.code || '', d.name || '', d.parentDeptName || '—', d.managerName || '—', d.costCenterCode || `CC-${d.code}`, `${d.headcount || 0} / ${d.budgetHeadcount || '—'}`])
+    )
+  }, [rows])
+  return null
 }
 
 export function Departments({ initialTab = 'list' }) {
@@ -204,8 +251,6 @@ export function Departments({ initialTab = 'list' }) {
         <input style={{ maxWidth: 200 }} placeholder="Tìm mã / tên / CC…" value={q} onChange={e => setQ(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && load(1, pageSize)} />
         <button type="button" className="btn ghost sm" onClick={() => load(1, pageSize)}>Tìm</button>
-        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
-        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
       </div>
 
       <div className="hr-tabs">
@@ -219,6 +264,7 @@ export function Departments({ initialTab = 'list' }) {
         <OrgChartView onDeptClick={openDrawer} />
       ) : (
         <>
+          <DeptListExportBridge rows={rows} />
           <div className="card">
             <div className="form-grid" style={{ alignItems: 'end' }}>
               <Field label="Mã bộ phận"><input value={f.code} onChange={e => setF({ ...f, code: e.target.value })} placeholder="VD: MKT" /></Field>
@@ -334,6 +380,24 @@ export function OrgsPage({ onOrgSwitched }) {
   const load = () => api.orgs().then(r => setItems(r.data?.items || [])).catch(e => setMsg({ ok: false, text: e.message }))
   useEffect(() => { load() }, [])
 
+  useVinaPageExport({
+    screenKey: 'hr-orgs',
+    title: 'Đơn vị & Pháp nhân Multi-Tenant',
+    onExportExcel: () => exportCurrentTable(
+      'xlsx',
+      'Đơn vị & Pháp nhân Multi-Tenant',
+      ['Tên đơn vị', 'Tenant Key', 'Ngày tạo', 'Trạng thái'],
+      (items || []).map(o => [o.name || '', o.apiKey || '', fmtDate(o.createdAt), o.current ? 'Đang chọn' : 'Khả dụng']),
+      'DonVi'
+    ),
+    onExportPdf: () => exportCurrentTable(
+      'pdf',
+      'DANH SÁCH ĐƠN VỊ & PHÁP NHÂN',
+      ['Tên đơn vị', 'Tenant Key', 'Ngày tạo', 'Trạng thái'],
+      (items || []).map(o => [o.name || '', o.apiKey || '', fmtDate(o.createdAt), o.current ? 'Đang chọn' : 'Khả dụng'])
+    )
+  }, [items])
+
   const create = async (switchTo = true) => {
     if (!name.trim()) { setMsg({ ok: false, text: 'Cần nhập tên đơn vị / pháp nhân.' }); return }
     try {
@@ -381,8 +445,6 @@ export function OrgsPage({ onOrgSwitched }) {
           <div className="muted">Tạo công ty / chi nhánh hạch toán độc lập và chuyển đổi tức thì giữa các đơn vị.</div>
         </div>
         <div className="sp" />
-        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
-        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
         <button type="button" className="btn ghost sm" onClick={resetDefault}>Về đơn vị mặc định</button>
       </div>
       <Flash msg={msg} onClose={() => setMsg(null)} />
@@ -438,6 +500,24 @@ export function StatutoryPoliciesPage() {
   const load = () => api.statutoryPolicies().then(r => setRows(r.data || [])).catch(e => setMsg({ ok: false, text: e.message }))
   useEffect(() => { load() }, [])
 
+  useVinaPageExport({
+    screenKey: 'hr-statutory-policies',
+    title: 'Tham số Pháp quy BHXH & Thuế TNCN 2026',
+    onExportExcel: () => exportCurrentTable(
+      'xlsx',
+      'Tham số Pháp quy BHXH & Thuế TNCN 2026',
+      ['Tên chính sách', 'Hiệu lực từ', 'Mức tham chiếu', 'Trần BHXH', 'LTT Vùng I', 'LTT Vùng IV', 'Giảm trừ BT', 'Giảm trừ NPT', 'Trạng thái'],
+      (rows || []).map(r => [r.policyName || '', fmtDate(r.effectiveFrom), Number(r.referenceBaseAmount || 0), Number(r.referenceBaseAmount || 0) * Number(r.bhxhCapMultiplier || 20), Number(r.minWageRegion1 || 0), Number(r.minWageRegion4 || 0), Number(r.personalDeduction || 0), Number(r.dependentDeduction || 0), r.isActive ? 'Đang áp dụng' : 'Lưu trữ']),
+      'DinhMuc2026'
+    ),
+    onExportPdf: () => exportCurrentTable(
+      'pdf',
+      'THAM SỐ PHÁP QUY BHXH & THUẾ TNCN 2026',
+      ['Tên chính sách', 'Hiệu lực', 'Tham chiếu / Trần BH', 'Vùng I / IV', 'Giảm trừ BT / NPT', 'Trạng thái'],
+      (rows || []).map(r => [r.policyName || '', fmtDate(r.effectiveFrom), `${fmtMoney(r.referenceBaseAmount)} (${fmtMoney(r.referenceBaseAmount * r.bhxhCapMultiplier)})`, `${fmtMoney(r.minWageRegion1)} / ${fmtMoney(r.minWageRegion4)}`, `${fmtMoney(r.personalDeduction)} / ${fmtMoney(r.dependentDeduction)}`, r.isActive ? 'Đang áp dụng' : 'Lưu trữ'])
+    )
+  }, [rows])
+
   const save = async () => {
     try {
       await api.saveStatutoryPolicy({
@@ -466,8 +546,6 @@ export function StatutoryPoliciesPage() {
           <div className="muted">Cấu hình mức tham chiếu 2.340.000đ, trần BHXH 20×, Lương tối thiểu Vùng I–IV (NĐ 74/2024) và giảm trừ gia cảnh.</div>
         </div>
         <div className="sp" />
-        <a href={api.exportExcelUrl()} className="btn ghost sm">Xuất Excel (.xlsx)</a>
-        <a href={api.exportPdfUrl()} target="_blank" rel="noreferrer" className="btn ghost sm">In / Tải PDF</a>
         <button type="button" className="btn sm" onClick={() => setEditing({
           id: 0, policyName: 'Chính sách BHXH & TNCN mới', effectiveFrom: '2026-01-01',
           referenceBaseAmount: 2340000, bhxhCapMultiplier: 20,

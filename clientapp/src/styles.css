@@ -68,17 +68,13 @@ h3 { font-size: 14px; font-weight: 700; margin: 0 0 8px; }
 .hr-brand-name { font-size: 15px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.15; }
 .hr-brand-sub { font-size: 10.5px; color: rgba(255,255,255,0.78); font-weight: 500; }
 
-.hr-top-tabs { display: flex; align-items: stretch; gap: 4px; height: 100%; overflow-x: auto; flex: 1; padding: 0 8px; scrollbar-width: none; }
-.hr-top-tabs::-webkit-scrollbar { display: none; }
-.hr-top-tab {
-  border: none; background: transparent; color: rgba(255,255,255,0.85);
-  padding: 0 14px; font-family: inherit; font-size: 13.5px; font-weight: 600;
-  cursor: pointer; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
-  position: relative; transition: color .14s, background .14s;
+.hr-top-context {
+  display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0;
+  padding: 0 12px; overflow: hidden; font-size: 13px; color: rgba(255,255,255,0.78);
 }
-.hr-top-tab:hover { color: #fff; background: rgba(255,255,255,0.1); }
-.hr-top-tab.active { color: #fff; font-weight: 700; }
-.hr-top-tab.active::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: 0; height: 3px; background: #fff; border-radius: 3px 3px 0 0; }
+.hr-top-context span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hr-top-context strong { color: #fff; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hr-mobile-close { display: none; }
 
 .hr-top-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .hr-top-btn {
@@ -334,15 +330,15 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
   .hr-sidebar.collapsed .hr-sidebar-foot { display: flex; }
   .hr-sidebar.collapsed .hr-sublink { justify-content: flex-start; padding: 9px 11px; }
   .hr-collapse-btn { display: none; }
+  .hr-mobile-close { display: grid; }
 }
 
 @media (max-width: 768px) {
-  .hr-topbar { padding: 6px 10px; gap: 8px; flex-wrap: wrap; height: auto; }
+  .hr-topbar { padding: 8px 10px; gap: 8px; flex-wrap: wrap; height: auto; }
   .hr-brand-sub { display: none; }
-  .hr-top-tabs { order: 3; flex: 1 0 100%; padding: 2px 0 4px; border-top: 1px solid rgba(255,255,255,0.16); max-width: 100%; }
-  .hr-top-tab { padding: 6px 10px; font-size: 12.5px; }
-  .hr-top-right { flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-  .hr-top-btn { padding: 5px 8px; font-size: 12px; }
+  .hr-top-context { display: none; }
+  .hr-top-right { width: 100%; flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
+  .hr-top-btn { padding: 5px 8px; font-size: 12px; min-height: 36px; }
   .hr-top-btn span.hr-kbd { display: none; }
   .hr-subbar { padding: 8px 12px; gap: 8px; }
   .subbar-right { gap: 6px; }

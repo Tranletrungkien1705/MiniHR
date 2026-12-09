@@ -1,9 +1,14 @@
+using System.Text.Json;
 using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 using MiniHR.Data;
 using MiniHR.Models;
+using VinaCore.Core.Excel;
+using VinaCore.Core.Pdf;
 
 namespace MiniHR.Services;
+
+public sealed record HrExportTableRequest(string? Title, List<string>? Columns, List<List<JsonElement>>? Rows, string? SheetName = null);
 
 public interface IHrExportService
 {
@@ -15,6 +20,8 @@ public interface IHrExportService
     Task<byte[]?> ExportOfferLetterPdfAsync(int candidateId);
     Task<byte[]> ExportComplianceSummaryExcelAsync(string? period = null);
     Task<byte[]> ExportComplianceSummaryPdfAsync(string? period = null);
+    byte[] ExportTableExcel(HrExportTableRequest req);
+    byte[] ExportTablePdf(HrExportTableRequest req);
 }
 
 public sealed class HrExportService(AppDbContext db, ITenantContext tenant, IHrService hrSvc) : IHrExportService
@@ -851,6 +858,47 @@ public sealed class HrExportService(AppDbContext db, ITenantContext tenant, IHrS
 
         return pdf.Finish();
     }
+
+    public byte[] ExportTableExcel(HrExportTableRequest req)
+    {
+        var title = string.IsNullOrWhiteSpace(req.Title) ? "Báo cáo Dữ liệu MiniHR" : req.Title.Trim();
+        var cols = (req.Columns ?? []).Select(c => new VinaExcelColumn(c, VinaExcelFormat.Text)).ToList();
+        if (cols.Count == 0) cols.Add(new VinaExcelColumn("Dữ liệu", VinaExcelFormat.Text));
+        var rows = (req.Rows ?? []).Select(r => (IReadOnlyList<object?>)r.Select(ExtractJsonCell).ToList()).ToList();
+        return VinaExcelWriter.GenerateSingleSheet(
+            string.IsNullOrWhiteSpace(req.SheetName) ? "DuLieuHR" : req.SheetName.Trim(),
+            cols,
+            rows,
+            title,
+            $"MiniHR · Xuất ngày {VnTime.Now:dd/MM/yyyy HH:mm}");
+    }
+
+    public byte[] ExportTablePdf(HrExportTableRequest req)
+    {
+        var title = string.IsNullOrWhiteSpace(req.Title) ? "BÁO CÁO DỮ LIỆU MINIHR" : req.Title.Trim();
+        var rawCols = req.Columns is { Count: > 0 } ? req.Columns : ["Dữ liệu"];
+        var cols = rawCols.Select(c => new VinaPdfColumn(c, 1.0)).ToList();
+        var rows = (req.Rows ?? []).Select(r => (IReadOnlyList<string>)r.Select(el => ExtractJsonCell(el)?.ToString() ?? string.Empty).ToList()).ToList();
+        return VinaPdfWriter.Generate(new VinaPdfDocumentRequest
+        {
+            Title = title,
+            Subtitle = $"Dữ liệu trực tiếp theo màn hình · Tổng {rows.Count} dòng",
+            SystemName = "MiniHR · Human Resources & Payroll VN",
+            Landscape = cols.Count > 5,
+            Columns = cols,
+            Rows = rows
+        });
+    }
+
+    private static object? ExtractJsonCell(JsonElement el) => el.ValueKind switch
+    {
+        JsonValueKind.Null or JsonValueKind.Undefined => "",
+        JsonValueKind.String => el.GetString() ?? "",
+        JsonValueKind.Number => el.TryGetInt64(out var lv) ? lv : el.TryGetDouble(out var dv) ? dv : el.ToString(),
+        JsonValueKind.True => "Có",
+        JsonValueKind.False => "Không",
+        _ => el.ToString()
+    };
 
     private static void WriteHeader(IXLWorksheet ws, string[] headers, double[] widths)
     {

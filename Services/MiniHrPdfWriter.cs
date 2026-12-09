@@ -120,9 +120,13 @@ public sealed class MiniHrPdfWriter : IDisposable
         lock (FontLock)
         {
             if (_fontResolverInitialized) return;
-            if (GlobalFontSettings.FontResolver is null)
+            try
             {
                 GlobalFontSettings.FontResolver = new SystemTrueTypeFontResolver();
+            }
+            catch (InvalidOperationException)
+            {
+                // Font resolver already locked by host process or sibling PdfSharpCore writer.
             }
             _fontResolverInitialized = true;
         }
