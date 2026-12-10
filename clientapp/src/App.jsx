@@ -8,6 +8,7 @@ import { Commissions, Payrolls } from './pages/PayrollAndCommissions'
 import { ReportsBI } from './pages/ReportsBI'
 import { ChecklistsPage, PerformanceOKR, RecruitmentATS } from './pages/RecruitmentAndPerformance'
 import {
+  VinaAppRail,
   VinaCopilotDrawer,
   VinaConsentCheckbox,
   VinaPageExportProvider,
@@ -250,7 +251,9 @@ function ShellLayout({ externalRefresh = 0 }) {
   }
 
   return (
-    <div className="hr-shell">
+    <div style={{ display: 'flex', width: '100%', minHeight: '100vh' }}>
+    <VinaAppRail activeKey="SSO" />
+    <div className="hr-shell" style={{ flex: 1, minWidth: 0 }}>
       <header className="hr-topbar">
         <button type="button" className="hr-menu-btn" aria-label="Mở menu" onClick={() => setMobileNavOpen(v => !v)}>☰</button>
         <button type="button" className="hr-collapse-top" aria-label="Thu gọn / mở rộng thanh bên" title="Thu gọn / mở rộng thanh bên" onClick={() => setSidebarCollapsed(v => !v)}>{sidebarCollapsed ? '☰' : '⇄'}</button>
@@ -440,6 +443,7 @@ function ShellLayout({ externalRefresh = 0 }) {
           </div>
         </div>
       )}
+    </div>
     </div>
   )
 }

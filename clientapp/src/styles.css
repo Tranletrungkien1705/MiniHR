@@ -44,47 +44,46 @@ h3 { font-size: 14px; font-weight: 700; margin: 0 0 8px; }
 
 .hr-shell { display: flex; flex-direction: column; min-height: 100vh; width: 100%; max-width: 100%; overflow-x: clip; background: var(--bg); }
 .hr-topbar {
-  min-height: 56px; background: var(--brand); color: #fff;
+  min-height: 56px; background: #ffffff; color: #0e223d; border-bottom: 1px solid #e2e8f0;
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 0 20px; position: sticky; top: 0; z-index: 40;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
 }
 .hr-menu-btn {
   display: none; align-items: center; justify-content: center;
-  width: 40px; height: 40px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.28);
-  background: rgba(255,255,255,0.14); color: #fff; cursor: pointer; flex-shrink: 0;
+  width: 40px; height: 40px; border-radius: 9px; border: 1px solid #e2e8f0;
+  background: #fff; color: #00703c; cursor: pointer; flex-shrink: 0;
   font-size: 18px; line-height: 1;
 }
 .mobile-nav-backdrop {
   display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.5);
   z-index: 1190; backdrop-filter: blur(2px);
 }
-.hr-brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: #fff; flex-shrink: 0; }
+.hr-brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: #0e223d; flex-shrink: 0; }
 .hr-brand-mark {
-  width: 34px; height: 34px; border-radius: 9px; background: rgba(255,255,255,0.16);
-  border: 1px solid rgba(255,255,255,0.28); display: grid; place-items: center;
+  width: 34px; height: 34px; border-radius: 9px; background: #00703c;
+  border: 1px solid #00703c; display: grid; place-items: center;
   font-weight: 800; font-size: 14px; color: #fff;
 }
 .hr-brand-name { font-size: 15px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.15; }
-.hr-brand-sub { font-size: 10.5px; color: rgba(255,255,255,0.78); font-weight: 500; }
+.hr-brand-sub { font-size: 10.5px; color: #64748b; font-weight: 500; }
 
 .hr-top-context {
   display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0;
-  padding: 0 12px; overflow: hidden; font-size: 13px; color: rgba(255,255,255,0.78);
+  padding: 0 12px; overflow: hidden; font-size: 13px; color: #64748b;
 }
 .hr-top-context span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hr-top-context strong { color: #fff; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hr-top-context strong { color: #0e223d; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hr-mobile-close { display: none; }
 
 .hr-top-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .hr-top-btn {
   display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px;
-  border-radius: 8px; border: 1px solid rgba(255,255,255,0.25); background: rgba(255,255,255,0.12);
-  color: #fff; font-family: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  border-radius: 8px; border: 1px solid #e2e8f0; background: #fff;
+  color: #0e223d; font-family: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
   text-decoration: none; transition: background .14s; white-space: nowrap;
 }
-.hr-top-btn:hover { background: rgba(255,255,255,0.22); }
-.hr-kbd { font-family: 'JetBrains Mono', monospace; font-size: 10px; padding: 1px 5px; border-radius: 4px; background: rgba(0,0,0,0.22); color: #fff; }
+.hr-top-btn:hover { background: #ecfdf5; color: #00703c; }
+.hr-kbd { font-family: 'JetBrains Mono', monospace; font-size: 10px; padding: 1px 5px; border-radius: 4px; background: #f1f5f9; color: #00703c; }
 
 .hr-body { display: flex; flex: 1; min-height: calc(100vh - 56px); }
 .hr-sidebar {
