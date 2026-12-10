@@ -33,7 +33,9 @@ builder.Services.AddScoped<IHrExportService, HrExportService>();
 builder.Services.AddHttpClient();
 builder.Services.AddMiniHrVinaPlatform(conn);
 
-var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com";
+var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY");
+if (string.IsNullOrWhiteSpace(ssoAuthority))
+    throw new InvalidOperationException("Missing required environment variable SSO_AUTHORITY.");
 var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? string.Empty;
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
 {
@@ -140,7 +142,7 @@ else
 }
 
 app.UseFleetObs();
-FleetObs.ReportLicense(Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com", "minihr");
+FleetObs.ReportLicense(ssoAuthority, "minihr");
 app.UseCors();
 app.UseAuthentication();
 

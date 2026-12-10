@@ -11,16 +11,21 @@ namespace VinaCore.Core.Auth;
 
 public sealed class VinaSsoAuthOptions
 {
+    // Fail-fast: SSO_AUTHORITY is mandatory (no hardcoded host fallback).
     public string Authority { get; set; } =
-        Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com";
+        Environment.GetEnvironmentVariable("SSO_AUTHORITY") is { Length: > 0 } a
+            ? a
+            : throw new InvalidOperationException("Missing required environment variable SSO_AUTHORITY.");
 
     public string ClientId { get; set; } =
         Environment.GetEnvironmentVariable("SSO_CLIENT_ID") ?? "vinacore-fleet-sso";
 
-    public string LegacyPasswordClientId { get; set; } = "fleet-service";
+    public string LegacyPasswordClientId { get; set; } =
+        Environment.GetEnvironmentVariable("SSO_LEGACY_CLIENT_ID") ?? "";
 
+    // No default secret: read from env only.
     public string LegacyPasswordClientSecret { get; set; } =
-        Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? "service-secret-demo";
+        Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? "";
 
     public string Scope { get; set; } = "openid profile email roles tenant api";
 
@@ -30,7 +35,9 @@ public sealed class VinaSsoAuthOptions
 
     public string CallbackPath { get; set; } = "/auth/callback";
 
-    public bool EnableLegacyPasswordLoginApi { get; set; } = true;
+    // Default OFF; enable only with ENABLE_LEGACY_PASSWORD_LOGIN=true.
+    public bool EnableLegacyPasswordLoginApi { get; set; } =
+        string.Equals(Environment.GetEnvironmentVariable("ENABLE_LEGACY_PASSWORD_LOGIN"), "true", StringComparison.OrdinalIgnoreCase);
 }
 
 internal sealed record SsoTxPayload(string State, string Verifier, string ReturnTo, long ExpUnix);
@@ -214,7 +221,9 @@ public static class VinaSsoAuthEndpoints
         }).AllowAnonymous();
 
         // 5. Optional legacy/API password login proxy (accurate error codes — never hides 429/502 as wrong password)
-        if (opts.EnableLegacyPasswordLoginApi)
+        if (opts.EnableLegacyPasswordLoginApi
+            && !string.IsNullOrWhiteSpace(opts.LegacyPasswordClientId)
+            && !string.IsNullOrWhiteSpace(opts.LegacyPasswordClientSecret))
         {
             app.MapPost("/api/auth/login", async (VinaSsoPasswordLoginReq dto, HttpContext ctx) =>
             {

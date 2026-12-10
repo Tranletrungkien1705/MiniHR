@@ -23,7 +23,7 @@ function OrgTreeBranch({ node, onSelect, level = 0 }) {
           <div>
             <div style={{ fontWeight: 700, fontSize: 13.5 }}>{node.name}</div>
             <div className="muted" style={{ fontSize: 11.5 }}>
-              Trưởng BP: <b>{node.managerName || 'Chưa gán'}</b> · CC: <span className="mono">{node.costCenterCode || `CC-${node.code}`}</span>
+              Trưởng BP: <b>{node.managerName || 'Chưa gán'}</b> · CC: <span className="mono">{node.costCenterCode || 'Chưa gán'}</span>
             </div>
           </div>
         </div>
@@ -31,7 +31,7 @@ function OrgTreeBranch({ node, onSelect, level = 0 }) {
           <div style={{ minWidth: 140 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, marginBottom: 4 }}>
               <span className="muted">Quân số / Định biên</span>
-              <b className="tnum" style={{ color: overBudget ? 'var(--err)' : 'var(--brand)' }}>{node.headcount} / {node.budgetHeadcount || '—'}</b>
+              <b className="tnum" style={{ color: overBudget ? 'var(--err)' : 'var(--brand)' }}>{node.headcount} / {node.budgetHeadcount || 'Chưa gán'}</b>
             </div>
             <div className="hr-progress"><div className="hr-progress-bar" style={{ width: `${pct}%`, background: overBudget ? 'var(--err)' : 'var(--brand)' }} /></div>
           </div>
@@ -65,15 +65,15 @@ export function OrgChartView({ onDeptClick }) {
     onExportExcel: () => exportCurrentTable(
       'xlsx',
       'Sơ đồ Tổ chức & Định biên Nhân sự',
-      ['Mã PB', 'Tên phòng ban', 'Trưởng bộ phận', 'Cost Center', 'Quân số', 'Định biên', 'Chi phí lương CTC'],
-      flatDepts.map(d => [d.code || '', d.name || '', d.managerName || '—', d.costCenterCode || `CC-${d.code}`, d.headcount || 0, d.budgetHeadcount || 0, Number(d.payrollCost || 0)]),
+      ['Mã PB', 'Tên phòng ban', 'Trưởng bộ phận', 'Trung tâm chi phí', 'Quân số', 'Định biên', 'Chi phí lương CTC'],
+      flatDepts.map(d => [d.code || '', d.name || '', d.managerName || 'Chưa gán', d.costCenterCode || 'Chưa gán', d.headcount || 0, d.budgetHeadcount || 0, Number(d.payrollCost || 0)]),
       'SoDoToChuc'
     ),
     onExportPdf: () => exportCurrentTable(
       'pdf',
       'SƠ ĐỒ TỔ CHỨC & ĐỊNH BIÊN NHÂN SỰ',
-      ['Mã PB', 'Tên phòng ban', 'Trưởng bộ phận', 'Cost Center', 'Quân số', 'Định biên', 'Chi phí lương CTC'],
-      flatDepts.map(d => [d.code || '', d.name || '', d.managerName || '—', d.costCenterCode || `CC-${d.code}`, String(d.headcount || 0), String(d.budgetHeadcount || 0), fmtMoney(d.payrollCost || 0)])
+      ['Mã PB', 'Tên phòng ban', 'Trưởng bộ phận', 'Trung tâm chi phí', 'Quân số', 'Định biên', 'Chi phí lương CTC'],
+      flatDepts.map(d => [d.code || '', d.name || '', d.managerName || 'Chưa gán', d.costCenterCode || 'Chưa gán', String(d.headcount || 0), String(d.budgetHeadcount || 0), fmtMoney(d.payrollCost || 0)])
     )
   }, [flatDepts])
 
@@ -88,7 +88,7 @@ export function OrgChartView({ onDeptClick }) {
       <div className="toolbar">
         <div>
           <h1>Sơ đồ Tổ chức & Định biên Nhân sự</h1>
-          <div className="muted">Cây phân cấp phòng ban, người phụ trách, định biên quân số và chi phí lương theo Cost Center.</div>
+          <div className="muted">Cây phân cấp phòng ban, người phụ trách, định biên quân số và chi phí lương theo Trung tâm chi phí.</div>
         </div>
         <div className="sp" />
         <button type="button" className="btn ghost sm" onClick={load}>Làm mới</button>
@@ -101,14 +101,14 @@ export function OrgChartView({ onDeptClick }) {
         </div>
       </div>
       <DetailDrawer open={Boolean(sel)} onClose={() => setSel(null)} badge={sel && <span className="detail-code-pill">{sel.code}</span>}
-        title={sel?.name || ''} subtitle={sel ? `Trưởng BP: ${sel.managerName || 'Chưa gán'} · Cost Center: ${sel.costCenterCode || '—'}` : ''}
+        title={sel?.name || ''} subtitle={sel ? `Trưởng BP: ${sel.managerName || 'Chưa gán'} · Trung tâm chi phí: ${sel.costCenterCode || 'Chưa gán'}` : ''}
         footer={<button type="button" className="btn gray sm" onClick={() => setSel(null)}>Đóng</button>}>
         {sel && (
           <>
             <div className="detail-section">
               <div className="detail-section-head">Thông số Định biên &amp; Quỹ lương</div>
               <div className="detail-kv-grid">
-                <div className="detail-kv"><div className="detail-kv-label">Quân số / Định biên</div><div className="detail-kv-val tnum">{sel.headcount} / {sel.budgetHeadcount || '—'}</div></div>
+                <div className="detail-kv"><div className="detail-kv-label">Quân số / Định biên</div><div className="detail-kv-val tnum">{sel.headcount} / {sel.budgetHeadcount || 'Chưa gán'}</div></div>
                 <div className="detail-kv"><div className="detail-kv-label">Tổng chi phí CTC</div><div className="detail-kv-val tnum">{fmtMoney(sel.payrollCost)}</div></div>
               </div>
             </div>
@@ -131,19 +131,19 @@ export function OrgChartView({ onDeptClick }) {
 function DeptListExportBridge({ rows }) {
   useVinaPageExport({
     screenKey: 'hr-departments',
-    title: 'Danh sách Phòng ban & Cost Center',
+    title: 'Danh sách Phòng ban & Trung tâm chi phí',
     onExportExcel: () => exportCurrentTable(
       'xlsx',
-      'Danh sách Phòng ban & Cost Center',
-      ['Mã PB', 'Tên phòng ban', 'Phòng ban cha', 'Trưởng BP', 'Cost Center', 'Quân số', 'Định biên'],
-      (rows || []).map(d => [d.code || '', d.name || '', d.parentDeptName || '—', d.managerName || '—', d.costCenterCode || `CC-${d.code}`, d.headcount || 0, d.budgetHeadcount || 0]),
+      'Danh sách Phòng ban & Trung tâm chi phí',
+      ['Mã PB', 'Tên phòng ban', 'Phòng ban cha', 'Trưởng BP', 'Trung tâm chi phí', 'Quân số', 'Định biên'],
+      (rows || []).map(d => [d.code || '', d.name || '', d.parentDeptName || 'Chưa gán', d.managerName || 'Chưa gán', d.costCenterCode || 'Chưa gán', d.headcount || 0, d.budgetHeadcount || 0]),
       'PhongBan'
     ),
     onExportPdf: () => exportCurrentTable(
       'pdf',
       'DANH SÁCH PHÒNG BAN & COST CENTER',
-      ['Mã PB', 'Tên phòng ban', 'Phòng ban cha', 'Trưởng BP', 'Cost Center', 'Quân số / ĐB'],
-      (rows || []).map(d => [d.code || '', d.name || '', d.parentDeptName || '—', d.managerName || '—', d.costCenterCode || `CC-${d.code}`, `${d.headcount || 0} / ${d.budgetHeadcount || '—'}`])
+      ['Mã PB', 'Tên phòng ban', 'Phòng ban cha', 'Trưởng BP', 'Trung tâm chi phí', 'Quân số / ĐB'],
+      (rows || []).map(d => [d.code || '', d.name || '', d.parentDeptName || 'Chưa gán', d.managerName || 'Chưa gán', d.costCenterCode || 'Chưa gán', `${d.headcount || 0} / ${d.budgetHeadcount || 'Chưa gán'}`])
     )
   }, [rows])
   return null
@@ -245,7 +245,7 @@ export function Departments({ initialTab = 'list' }) {
       <div className="toolbar">
         <div>
           <h1>Phòng ban & Sơ đồ Tổ chức</h1>
-          <div className="muted">Quản lý cơ cấu phòng ban, người phụ trách, định biên quân số và Cost Center kế toán.</div>
+          <div className="muted">Quản lý cơ cấu phòng ban, người phụ trách, định biên quân số và Trung tâm chi phí kế toán.</div>
         </div>
         <div className="sp" />
         <input style={{ maxWidth: 200 }} placeholder="Tìm mã / tên / CC…" value={q} onChange={e => setQ(e.target.value)}
@@ -281,6 +281,7 @@ export function Departments({ initialTab = 'list' }) {
                   {emps.map(e => <option key={e.id} value={e.id}>{e.code} · {e.fullName}</option>)}
                 </select>
               </Field>
+              <Field label="Trung tâm chi phí"><input value={f.costCenterCode} onChange={e => setF({ ...f, costCenterCode: e.target.value })} placeholder="VD: CC-MKT" /></Field>
               <Field label="Định biên"><input type="number" value={f.budgetHeadcount} onChange={e => setF({ ...f, budgetHeadcount: e.target.value })} /></Field>
               <div><button type="button" className="btn" onClick={add} style={{ width: '100%' }}>+ Thêm phòng ban</button></div>
             </div>
@@ -291,7 +292,7 @@ export function Departments({ initialTab = 'list' }) {
               <table>
                 <thead>
                   <tr>
-                    <th>Mã</th><th>Tên phòng ban</th><th>Phòng ban cha</th><th>Trưởng BP</th><th>Cost Center</th>
+                    <th>Mã</th><th>Tên phòng ban</th><th>Phòng ban cha</th><th>Trưởng BP</th><th>Trung tâm chi phí</th>
                     <th className="right">Quân số / ĐB</th><th className="right">Thao tác</th>
                   </tr>
                 </thead>
@@ -300,10 +301,10 @@ export function Departments({ initialTab = 'list' }) {
                     <tr key={d.id} className="clickable" onClick={() => openDrawer(d)}>
                       <td className="mono"><b>{d.code}</b></td>
                       <td><b>{d.name}</b></td>
-                      <td className="muted">{d.parentDeptName || '—'}</td>
-                      <td>{d.managerName || '—'}</td>
-                      <td className="mono">{d.costCenterCode || `CC-${d.code}`}</td>
-                      <td className="right tnum"><b>{d.headcount}</b> / {d.budgetHeadcount || '—'}</td>
+                      <td className="muted">{d.parentDeptName || 'Chưa gán'}</td>
+                      <td>{d.managerName || 'Chưa gán'}</td>
+                      <td className="mono">{d.costCenterCode || 'Chưa gán'}</td>
+                      <td className="right tnum"><b>{d.headcount}</b> / {d.budgetHeadcount || 'Chưa gán'}</td>
                       <td className="right" onClick={ev => ev.stopPropagation()}>
                         <div style={{ display: 'inline-flex', gap: 6 }}>
                           <button type="button" className="btn xs ghost" onClick={() => openDrawer(d)}>Sửa</button>
@@ -324,7 +325,7 @@ export function Departments({ initialTab = 'list' }) {
 
       <DetailDrawer open={Boolean(openDept)} onClose={() => setOpenDept(null)}
         badge={openDept && <span className="detail-code-pill">{openDept.code}</span>}
-        title={openDept?.name || ''} subtitle={openDept ? `${openDept.headcount} nhân sự · Cost Center ${openDept.costCenterCode || ''}` : ''}
+        title={openDept?.name || ''} subtitle={openDept ? `${openDept.headcount} nhân sự · Trung tâm chi phí ${openDept.costCenterCode || 'Chưa gán'}` : ''}
         footer={openDept && (
           <>
             <button type="button" className="btn danger sm" onClick={() => removeDept(openDept)}>Xóa phòng ban</button>
@@ -352,7 +353,7 @@ export function Departments({ initialTab = 'list' }) {
                   {emps.map(e => <option key={e.id} value={e.id}>{e.code} · {e.fullName}</option>)}
                 </select>
               </Field>
-              <Field label="Cost Center"><input value={editDept.costCenterCode} onChange={e => setEditDept({ ...editDept, costCenterCode: e.target.value })} /></Field>
+              <Field label="Trung tâm chi phí"><input value={editDept.costCenterCode} onChange={e => setEditDept({ ...editDept, costCenterCode: e.target.value })} /></Field>
               <Field label="Định biên quân số"><input type="number" value={editDept.budgetHeadcount} onChange={e => setEditDept({ ...editDept, budgetHeadcount: e.target.value })} /></Field>
             </div>
           </div>
@@ -386,15 +387,15 @@ export function OrgsPage({ onOrgSwitched }) {
     onExportExcel: () => exportCurrentTable(
       'xlsx',
       'Đơn vị & Pháp nhân Multi-Tenant',
-      ['Tên đơn vị', 'Tenant Key', 'Ngày tạo', 'Trạng thái'],
-      (items || []).map(o => [o.name || '', o.apiKey || '', fmtDate(o.createdAt), o.current ? 'Đang chọn' : 'Khả dụng']),
+      ['Tên đơn vị', 'MST', 'Địa chỉ', 'Mã đơn vị', 'Ngày tạo', 'Trạng thái'],
+      (items || []).map(o => [o.name || '', o.taxCode || 'Chưa gán', o.address || 'Chưa gán', o.apiKey || '', fmtDate(o.createdAt), o.current ? 'Đang chọn' : 'Khả dụng']),
       'DonVi'
     ),
     onExportPdf: () => exportCurrentTable(
       'pdf',
       'DANH SÁCH ĐƠN VỊ & PHÁP NHÂN',
-      ['Tên đơn vị', 'Tenant Key', 'Ngày tạo', 'Trạng thái'],
-      (items || []).map(o => [o.name || '', o.apiKey || '', fmtDate(o.createdAt), o.current ? 'Đang chọn' : 'Khả dụng'])
+      ['Tên đơn vị', 'MST', 'Địa chỉ', 'Mã đơn vị', 'Ngày tạo', 'Trạng thái'],
+      (items || []).map(o => [o.name || '', o.taxCode || 'Chưa gán', o.address || 'Chưa gán', o.apiKey || '', fmtDate(o.createdAt), o.current ? 'Đang chọn' : 'Khả dụng'])
     )
   }, [items])
 
@@ -429,9 +430,10 @@ export function OrgsPage({ onOrgSwitched }) {
 
   const saveEdit = async () => {
     try {
-      await api.updateOrg(editItem.id, { name: editItem.name })
+      const { id, ...body } = editItem
+      await api.updateOrg(id, { ...body, parentOrgId: body.parentOrgId || null })
       setEditItem(null)
-      setMsg({ ok: true, text: 'Đã cập nhật tên đơn vị.' })
+      setMsg({ ok: true, text: 'Đã cập nhật hồ sơ pháp nhân.' })
       await load()
       if (onOrgSwitched) onOrgSwitched()
     } catch (e) { setMsg({ ok: false, text: e.message }) }
@@ -461,18 +463,21 @@ export function OrgsPage({ onOrgSwitched }) {
       <div className="card" style={{ padding: 0 }}>
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Tên đơn vị</th><th>Tenant Key</th><th>Ngày tạo</th><th>Trạng thái</th><th className="right">Thao tác</th></tr></thead>
+            <thead><tr><th>Tên đơn vị</th><th>MST</th><th>Địa chỉ</th><th>Loại / Cha</th><th>Mã đơn vị</th><th>Ngày tạo</th><th>Trạng thái</th><th className="right">Thao tác</th></tr></thead>
             <tbody>
               {items.map(o => (
                 <tr key={o.id}>
                   <td><b>{o.name}</b></td>
+                  <td className="mono">{o.taxCode || 'Chưa gán'}</td>
+                  <td>{o.address || 'Chưa gán'}</td>
+                  <td>{({ company: 'Công ty', subsidiary: 'Công ty con', branch: 'Chi nhánh', representative_office: 'VPĐD' })[o.entityType] || '—'}{o.parentOrgId ? ` · thuộc ${(items.find(x => x.id === o.parentOrgId) || {}).name || '?'}` : ''}</td>
                   <td className="mono">{o.apiKey}</td>
                   <td>{fmtDate(o.createdAt)}</td>
                   <td>{o.current ? <Badge text="Đang chọn" css="success" /> : <Badge text="Khả dụng" css="secondary" />}</td>
                   <td className="right">
                     <div style={{ display: 'inline-flex', gap: 6 }}>
                       {!o.current && <button type="button" className="btn xs" onClick={() => switchOrg(o)}>Chuyển sang</button>}
-                      <button type="button" className="btn xs ghost" onClick={() => setEditItem({ id: o.id, name: o.name })}>Đổi tên</button>
+                      <button type="button" className="btn xs ghost" onClick={() => setEditItem({ id: o.id, name: o.name || '', taxCode: o.taxCode || '', businessRegNo: o.businessRegNo || '', address: o.address || '', legalRepresentative: o.legalRepresentative || '', entityType: o.entityType || '', logoUrl: o.logoUrl || '', parentOrgId: o.parentOrgId || '' })}>Hồ sơ pháp nhân</button>
                     </div>
                   </td>
                 </tr>
@@ -483,9 +488,29 @@ export function OrgsPage({ onOrgSwitched }) {
       </div>
 
       {editItem && (
-        <Modal title="Cập nhật tên đơn vị" onClose={() => setEditItem(null)}
+        <Modal title="Hồ sơ pháp nhân" onClose={() => setEditItem(null)}
           footer={<><button type="button" className="btn gray sm" onClick={() => setEditItem(null)}>Hủy</button><button type="button" className="btn sm" onClick={saveEdit}>Lưu</button></>}>
-          <Field label="Tên đơn vị"><input value={editItem.name} onChange={e => setEditItem({ ...editItem, name: e.target.value })} /></Field>
+          <Field label="Tên đơn vị *"><input value={editItem.name} onChange={e => setEditItem({ ...editItem, name: e.target.value })} /></Field>
+          <Field label="Loại pháp nhân">
+            <select value={editItem.entityType} onChange={e => setEditItem({ ...editItem, entityType: e.target.value })}>
+              <option value="">— Chưa chọn —</option>
+              <option value="company">Công ty (pháp nhân độc lập)</option>
+              <option value="subsidiary">Công ty con</option>
+              <option value="branch">Chi nhánh</option>
+              <option value="representative_office">Văn phòng đại diện</option>
+            </select>
+          </Field>
+          <Field label="Pháp nhân cha / công ty mẹ">
+            <select value={editItem.parentOrgId} onChange={e => setEditItem({ ...editItem, parentOrgId: e.target.value })}>
+              <option value="">— Không có (cấp cao nhất) —</option>
+              {items.filter(x => x.id !== editItem.id).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Mã số thuế (MST)"><input value={editItem.taxCode} onChange={e => setEditItem({ ...editItem, taxCode: e.target.value })} placeholder="0123456789 hoặc 0123456789-001" /></Field>
+          <Field label="Mã số ĐKKD"><input value={editItem.businessRegNo} onChange={e => setEditItem({ ...editItem, businessRegNo: e.target.value })} /></Field>
+          <Field label="Người đại diện pháp luật"><input value={editItem.legalRepresentative} onChange={e => setEditItem({ ...editItem, legalRepresentative: e.target.value })} /></Field>
+          <Field label="Địa chỉ trụ sở"><input value={editItem.address} onChange={e => setEditItem({ ...editItem, address: e.target.value })} /></Field>
+          <Field label="Logo (URL https)"><input value={editItem.logoUrl} onChange={e => setEditItem({ ...editItem, logoUrl: e.target.value })} placeholder="https://..." /></Field>
         </Modal>
       )}
     </>

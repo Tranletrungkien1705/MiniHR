@@ -54,7 +54,8 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     public async Task<IActionResult> Orgs()
     {
         var orgs = await db.Orgs.IgnoreQueryFilters().OrderBy(o => o.CreatedAt)
-            .Select(o => new { o.Id, o.Name, o.ApiKey, o.CreatedAt, current = o.Id == tenant.OrgId }).ToListAsync();
+            .Select(o => new { o.Id, o.Name, o.ApiKey, o.CreatedAt, current = o.Id == tenant.OrgId,
+                o.TaxCode, o.BusinessRegNo, o.Address, o.LegalRepresentative, o.EntityType, o.LogoUrl, o.ParentOrgId }).ToListAsync();
         return Ok(new { currentOrgId = tenant.OrgId, items = orgs });
     }
 
@@ -63,6 +64,8 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     {
         if (string.IsNullOrWhiteSpace(r.Name)) return BadRequest(new { error = "Cần tên đơn vị." });
         var org = new Org { Name = r.Name.Trim(), ApiKey = "hr_" + Guid.NewGuid().ToString("N")[..16], CreatedAt = VnTime.Now };
+        var perr = await ApplyOrgProfileAsync(org, r);
+        if (perr != null) return BadRequest(new { error = perr });
         db.Orgs.Add(org);
         await db.SaveChangesAsync();
         if (r.SwitchTo) SetOrgCookie(org.ApiKey);
@@ -77,9 +80,48 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
         var org = await db.Orgs.IgnoreQueryFilters().FirstOrDefaultAsync(o => o.Id == id);
         if (org == null) return NotFound(new { error = "Không tìm thấy đơn vị." });
         org.Name = r.Name.Trim();
+        var perr = await ApplyOrgProfileAsync(org, r);
+        if (perr != null) return BadRequest(new { error = perr });
         await db.SaveChangesAsync();
         await cache.RemoveByPrefixAsync("hr:");
-        return Ok(new { org.Id, org.Name, org.ApiKey });
+        return Ok(new { org.Id, org.Name, org.ApiKey, org.TaxCode, org.BusinessRegNo, org.Address, org.LegalRepresentative, org.EntityType, org.LogoUrl, org.ParentOrgId });
+    }
+
+    // Validates & copies legal-entity profile fields. Returns an error message or null.
+    private async Task<string?> ApplyOrgProfileAsync(Org org, OrgReq r)
+    {
+        static string? Clean(string? s, int max) { s = s?.Trim(); return string.IsNullOrEmpty(s) ? null : (s.Length > max ? s[..max] : s); }
+        var tax = Clean(r.TaxCode, 20);
+        if (tax != null && !System.Text.RegularExpressions.Regex.IsMatch(tax, @"^\d{10}(-\d{3})?$"))
+            return "Mã số thuế không hợp lệ (10 số hoặc 10 số-3 số chi nhánh).";
+        var type = Clean(r.EntityType, 30);
+        if (type != null && type is not ("company" or "branch" or "representative_office" or "subsidiary"))
+            return "Loại pháp nhân không hợp lệ.";
+        var logo = Clean(r.LogoUrl, 500);
+        if (logo != null && !(logo.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || logo.StartsWith("/")))
+            return "Logo phải là URL https hoặc đường dẫn nội bộ.";
+        if (r.ParentOrgId.HasValue)
+        {
+            if (r.ParentOrgId.Value == org.Id) return "Đơn vị không thể là cha của chính nó.";
+            // walk up the chain to prevent cycles
+            Guid? cur = r.ParentOrgId;
+            var guard = 0;
+            while (cur.HasValue && guard++ < 50)
+            {
+                if (cur.Value == org.Id) return "Quan hệ cha-con bị vòng lặp.";
+                var p = await db.Orgs.IgnoreQueryFilters().Where(o => o.Id == cur.Value).Select(o => new { o.Id, o.ParentOrgId }).FirstOrDefaultAsync();
+                if (p == null) return "Không tìm thấy pháp nhân cha.";
+                cur = p.ParentOrgId;
+            }
+        }
+        org.TaxCode = tax;
+        org.BusinessRegNo = Clean(r.BusinessRegNo, 30);
+        org.Address = Clean(r.Address, 300);
+        org.LegalRepresentative = Clean(r.LegalRepresentative, 150);
+        org.EntityType = type;
+        org.LogoUrl = logo;
+        org.ParentOrgId = r.ParentOrgId;
+        return null;
     }
 
     [HttpPost("orgs/switch")]
@@ -1055,7 +1097,13 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
 public record DashDto(int Headcount, int OnLeave, int PendingLeaves, decimal PayrollMonth, List<ByDeptDto> ByDept, int PendingOvertimes = 0, decimal CurrentMonthCommission = 0m);
 public record ByDeptDto(string Dept, int Count, string? Code = null);
 
-public class OrgReq { public string Name { get; set; } = ""; public bool SwitchTo { get; set; } }
+public class OrgReq
+{
+    public string Name { get; set; } = ""; public bool SwitchTo { get; set; }
+    public string? TaxCode { get; set; } public string? BusinessRegNo { get; set; } public string? Address { get; set; }
+    public string? LegalRepresentative { get; set; } public string? EntityType { get; set; } public string? LogoUrl { get; set; }
+    public Guid? ParentOrgId { get; set; }
+}
 public class OrgSwitchReq { public Guid? OrgId { get; set; } public string? ApiKey { get; set; } }
 
 public class DeptReq

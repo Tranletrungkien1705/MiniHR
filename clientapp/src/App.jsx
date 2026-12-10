@@ -12,6 +12,7 @@ import {
   VinaCopilotDrawer,
   VinaConsentCheckbox,
   VinaPageExportProvider,
+  VinaLanguageSwitcher,
   VinaWorkflowMap,
   submitVinaConsent,
   useVinaPageExport,
@@ -86,7 +87,7 @@ function ShellLayout({ externalRefresh = 0 }) {
   const [cEmail, setCEmail] = useState('huong.hl@vinacore.vn')
   const [cName, setCName] = useState('Hoàng Lan Hương')
   const [cTier1, setCTier1] = useState(false)
-  const [cTier2, setCTier2] = useState(true)
+  const [cTier2, setCTier2] = useState(false)
   const [cBusy, setCBusy] = useState(false)
   const [exportBusy, setExportBusy] = useState('')
   const [session, setSession] = useState({
@@ -97,8 +98,8 @@ function ShellLayout({ externalRefresh = 0 }) {
     tenant: null,
     roles: [],
     ssoLoginUrl: '/api/auth/sso/login',
-    ssoRegisterUrl: 'https://minisso.onrender.com/register',
-    ssoPortalUrl: 'https://minisso.onrender.com/portal'
+    ssoRegisterUrl: '',
+    ssoPortalUrl: ''
   })
   const consentDownOnBackdrop = useRef(false)
   const { exportConfig } = useVinaPageExportContext()
@@ -227,7 +228,7 @@ function ShellLayout({ externalRefresh = 0 }) {
           <p className="muted" style={{ margin: '0 0 16px' }}>Phiên đăng nhập MiniSSO chưa hợp lệ ({ssoError}). Vui lòng đăng nhập lại.</p>
           <button type="button" className="btn" style={{ width: '100%' }} onClick={startSsoLogin}>Đăng nhập tập trung qua MiniSSO</button>
           <div style={{ marginTop: 12 }}>
-            <a href={session.ssoRegisterUrl || 'https://minisso.onrender.com/register'}>Đăng ký tài khoản mới</a>
+            <a href={session.ssoRegisterUrl || '#'}>Đăng ký tài khoản mới</a>
           </div>
         </div>
       </div>
@@ -263,6 +264,7 @@ function ShellLayout({ externalRefresh = 0 }) {
           <strong>{activeItem?.label}</strong>
         </div>
         <div className="hr-top-right">
+          <VinaLanguageSwitcher />
           <button type="button" className="hr-top-btn" onClick={() => setCmdOpen(true)}>
             <Icon name="search" size={14} /><span>Tìm nhanh</span><span className="hr-kbd">Ctrl+K</span>
           </button>
@@ -280,7 +282,7 @@ function ShellLayout({ externalRefresh = 0 }) {
               <button type="button" className="hr-top-btn" onClick={startSsoLogin}>
                 Đăng nhập MiniSSO
               </button>
-              <a href={session.ssoRegisterUrl || 'https://minisso.onrender.com/register'} className="hr-top-btn">
+              <a href={session.ssoRegisterUrl || '#'} className="hr-top-btn">
                 Đăng ký
               </a>
             </>
@@ -323,7 +325,7 @@ function ShellLayout({ externalRefresh = 0 }) {
             )}
           </nav>
           <div className="hr-sidebar-foot">
-            <span>MiniHR Pro 2026</span><span className="mono" style={{ fontSize: 10.5, color: 'var(--brand)' }}>VN Payroll</span>
+            <span>MiniHR Pro 2026</span><span className="mono" style={{ fontSize: 10.5, color: 'var(--brand)' }}>Bảng lương VN</span>
           </div>
         </aside>
 
@@ -353,7 +355,7 @@ function ShellLayout({ externalRefresh = 0 }) {
                 </select>
               </div>
               <button type="button" className="btn xs ghost" onClick={() => setConsentOpen(true)} title="Quyền riêng tư tự nguyện NĐ 13/2023">NĐ 13/2023</button>
-              <a href={session.ssoPortalUrl || 'https://minisso.onrender.com/portal'} target="_blank" rel="noreferrer" className="btn xs ghost">Portal ↗</a>
+              <a href={session.ssoPortalUrl || '#'} target="_blank" rel="noreferrer" className="btn xs ghost">Portal ↗</a>
               <a href="/swagger" target="_blank" rel="noreferrer" className="btn xs ghost">Swagger</a>
             </div>
           </div>

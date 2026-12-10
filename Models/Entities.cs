@@ -8,6 +8,14 @@ public class Org
     public string Name { get; set; } = "";
     public string ApiKey { get; set; } = "";
     public DateTime CreatedAt { get; set; } = VnTime.Now;
+    // Legal-entity profile
+    public string? TaxCode { get; set; }              // Mã số thuế (MST)
+    public string? BusinessRegNo { get; set; }        // Mã ĐKKD
+    public string? Address { get; set; }
+    public string? LegalRepresentative { get; set; }  // Người đại diện pháp luật
+    public string? EntityType { get; set; }           // company | branch | representative_office | subsidiary
+    public string? LogoUrl { get; set; }
+    public Guid? ParentOrgId { get; set; }            // Quan hệ pháp nhân cha-con / chi nhánh
 }
 public interface IOrgOwned { Guid OrgId { get; set; } }
 
