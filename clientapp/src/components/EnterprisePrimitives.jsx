@@ -234,7 +234,7 @@ export function CommandPalette({ open, onClose, items = [], onNavigate }) {
     >
       <div className="modal cmd-modal">
         <input autoFocus className="cmd-input" value={q} onChange={e => setQ(e.target.value)}
-          placeholder="Tìm nhanh màn hình nhân sự, OT, hoa hồng, bảng lương… (Esc)" />
+          placeholder="Tìm nhanh màn hình nhân sự, làm thêm giờ, hoa hồng, bảng lương… (Esc)" />
         <div className="cmd-list">
           {filtered.length === 0 && <div className="muted center" style={{ padding: 20 }}>Không có kết quả phù hợp.</div>}
           {filtered.map((it, idx) => (

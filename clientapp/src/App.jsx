@@ -21,42 +21,42 @@ import {
 const MODULES = [
   {
     id: 'tier1', label: 'Đầu vào & Ca làm', icon: 'users',
-    tierTitle: 'Tầng 1 · Đầu vào Nhân sự & Ca (B1–B2)',
+    tierTitle: 'Tuyển dụng & Hồ sơ nhân sự',
     items: [
-      { to: '/recruitment', label: 'Tuyển dụng & ATS Pipeline', tag: 'B1·ATS', icon: 'users' },
-      { to: '/employees', label: 'Hồ sơ Nhân viên & HĐLĐ', tag: 'B1·HR', icon: 'users' },
-      { to: '/departments', label: 'Phòng ban & Bộ phận', tag: 'Dept', icon: 'building' },
-      { to: '/org-chart', label: 'Sơ đồ Tổ chức', tag: 'Tree', icon: 'tree' },
-      { to: '/checklists', label: 'Onboarding & Offboarding', tag: 'Flow', icon: 'layers' },
-      { to: '/orgs', label: 'Đơn vị & Pháp nhân', tag: 'Org', icon: 'layers' },
-      { to: '/masters/statutory-policies', label: 'Định mức BHXH & Thuế 2026', tag: '2026', icon: 'finance' }
+      { to: '/recruitment', label: 'Tuyển dụng ứng viên', icon: 'users' },
+      { to: '/employees', label: 'Hồ sơ nhân viên & hợp đồng', icon: 'users' },
+      { to: '/departments', label: 'Phòng ban & Bộ phận', icon: 'building' },
+      { to: '/org-chart', label: 'Sơ đồ tổ chức', icon: 'tree' },
+      { to: '/checklists', label: 'Onboarding & Offboarding', icon: 'layers' },
+      { to: '/orgs', label: 'Đơn vị & Pháp nhân', icon: 'layers' },
+      { to: '/masters/statutory-policies', label: 'Định mức BHXH & Thuế 2026', icon: 'finance' }
     ]
   },
   {
-    id: 'tier2', label: 'Chấm công, Phép & OT', icon: 'clock',
-    tierTitle: 'Tầng 2 · Chấm công, Phép & OT (B3–B4)',
+    id: 'tier2', label: 'Chấm công & Nghỉ phép', icon: 'clock',
+    tierTitle: 'Chấm công, Nghỉ phép & Làm thêm giờ',
     items: [
-      { to: '/attendance', label: 'Chấm công & Phân ca làm việc', tag: 'B2·Ca', icon: 'clock' },
-      { to: '/leaves', label: 'Đơn xin nghỉ phép', tag: 'B4·Phép', icon: 'calendar' },
-      { to: '/overtimes', label: 'Làm thêm giờ & Máy tính OT', tag: 'B3·OT', icon: 'clock' }
+      { to: '/attendance', label: 'Chấm công & Phân ca', icon: 'clock' },
+      { to: '/leaves', label: 'Đơn xin nghỉ phép', icon: 'calendar' },
+      { to: '/overtimes', label: 'Làm thêm giờ & Tính tiền', icon: 'clock' }
     ]
   },
   {
-    id: 'tier3', label: 'Lương 2026 & OKR', icon: 'finance',
-    tierTitle: 'Tầng 3 · Tính lương & Hiệu suất (B5–B6)',
+    id: 'tier3', label: 'Lương & Hiệu suất', icon: 'finance',
+    tierTitle: 'Tính lương & Đánh giá hiệu suất',
     items: [
-      { to: '/payrolls', label: 'Kỳ lương & Giả lập Net 2026', tag: 'B5·C&B', icon: 'finance' },
-      { to: '/commissions', label: 'Hoa hồng Sales & KTV', tag: 'Comm', icon: 'award' },
-      { to: '/performance', label: 'Đánh giá OKR / KPI & UNC', tag: 'B6·OKR', icon: 'award' }
+      { to: '/payrolls', label: 'Bảng lương & Tính lương thực nhận', icon: 'finance' },
+      { to: '/commissions', label: 'Hoa hồng Sales & KTV', icon: 'award' },
+      { to: '/performance', label: 'Đánh giá hiệu suất & Mục tiêu', icon: 'award' }
     ]
   },
   {
     id: 'tier4', label: 'Điều hành & Thuế', icon: 'dashboard',
-    tierTitle: 'Tầng 4 · Điều hành & Luật định (B7)',
+    tierTitle: 'Báo cáo & Thuế',
     items: [
-      { to: '/', label: 'Bảng điều khiển HR (Pipeline)', tag: 'KPI', icon: 'dashboard', end: true },
-      { to: '/reports', label: 'Báo cáo BI & Chi phí CTC', tag: 'B7·BI', icon: 'chart', end: true },
-      { to: '/reports/bhxh-pit', label: 'BHXH D02-LT & 05/KK-TNCN', tag: 'B7·Thuế', icon: 'finance' }
+      { to: '/', label: 'Tổng quan nhân sự', icon: 'dashboard', end: true },
+      { to: '/reports', label: 'Báo cáo & Chi phí nhân sự', icon: 'chart', end: true },
+      { to: '/reports/bhxh-pit', label: 'Báo cáo bảo hiểm & Thuế TNCN', icon: 'finance' }
     ]
   }
 ]
@@ -74,11 +74,7 @@ function ShellLayout({ externalRefresh = 0 }) {
   const [ssoError, setSsoError] = useState(() => {
     try { return new URLSearchParams(window.location.search).get('sso_error') || '' } catch { return '' }
   })
-  const [openGroups, setOpenGroups] = useState(() => {
-    const p = typeof window !== 'undefined' ? window.location.pathname : '/'
-    const m = MODULES.find(x => x.items.some(it => matchItem(it, p))) || MODULES[0]
-    return [m.id]
-  })
+  const [openGroups, setOpenGroups] = useState([])
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [cmdOpen, setCmdOpen] = useState(false)
   const [orgs, setOrgs] = useState([])
@@ -184,13 +180,10 @@ function ShellLayout({ externalRefresh = 0 }) {
     if (!q) return MODULES
     return MODULES.map(m => ({
       ...m,
-      items: m.items.filter(it => `${it.label} ${it.tag} ${m.tierTitle}`.toLowerCase().includes(q))
+      items: m.items.filter(it => `${it.label} ${m.tierTitle}`.toLowerCase().includes(q))
     })).filter(m => m.items.length > 0)
   }, [navFilter])
 
-  useEffect(() => {
-    setOpenGroups(prev => (prev.includes(activeMod.id) ? prev : [...prev, activeMod.id]))
-  }, [activeMod.id])
 
   const exportVisible = !NO_EXPORT_ROUTES.includes(loc.pathname) &&
     (typeof exportConfig?.onExportExcel === 'function' || typeof exportConfig?.onExportPdf === 'function')
@@ -261,7 +254,7 @@ function ShellLayout({ externalRefresh = 0 }) {
           <div className="hr-brand-mark">MH</div>
           <div>
             <div className="hr-brand-name">MiniHR</div>
-            <div className="hr-brand-sub">Human Resources &amp; Payroll VN</div>
+            <div className="hr-brand-sub">Nhân sự &amp; Tiền lương</div>
           </div>
         </NavLink>
         <div className="hr-top-context">
@@ -299,7 +292,7 @@ function ShellLayout({ externalRefresh = 0 }) {
         {mobileNavOpen && <div className="mobile-nav-backdrop" onClick={() => setMobileNavOpen(false)} />}
         <aside className={`hr-sidebar ${sidebarCollapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
           <div className="hr-sidebar-head">
-            <span className="hr-sidebar-title">Quy trình 4 Tầng HR</span>
+            <span className="hr-sidebar-title">Chức năng chính</span>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <button type="button" className="hr-collapse-btn" onClick={() => setSidebarCollapsed(v => !v)} aria-label="Thu gọn menu">
                 <Icon name={sidebarCollapsed ? 'chevron-right' : 'chevron-left'} size={15} />
@@ -312,7 +305,7 @@ function ShellLayout({ externalRefresh = 0 }) {
           <div className="hr-sidebar-search">
             <input value={navFilter} onChange={e => setNavFilter(e.target.value)} placeholder="Lọc chức năng & Master..." />
           </div>
-          <nav className="hr-subnav" aria-label="Quy trình 4 tầng MiniHR">
+          <nav className="hr-subnav" aria-label="Menu chức năng MiniHR">
             {visibleTiers.map(tier => (
               <React.Fragment key={tier.id}>
                 <button type="button" className="hr-nav-group hr-nav-group-btn" aria-expanded={isGroupOpen(tier.id)} onClick={() => toggleGroup(tier.id)}>
@@ -321,7 +314,6 @@ function ShellLayout({ externalRefresh = 0 }) {
                 {isGroupOpen(tier.id) && tier.items.map(it => (
                   <NavLink key={it.to} to={it.to} end={it.end} onClick={() => setMobileNavOpen(false)} className={({ isActive }) => `hr-sublink ${isActive ? 'active' : ''}`}>
                     <Icon name={it.icon} size={15} /><span>{it.label}</span>
-                    {it.tag && <span className="hr-sub-badge">{it.tag}</span>}
                   </NavLink>
                 ))}
               </React.Fragment>
@@ -631,7 +623,7 @@ function Dashboard() {
         <NavLink to="/reports" className="btn ghost sm">Báo cáo BI CTC</NavLink>
       </div>
       <VinaWorkflowMap
-        title="Luồng Nhân sự & Tiền lương VN 2026 (7 Bước Đầu – Cuối)"
+        title="Quy trình Nhân sự & Tiền lương 2026"
         subtitle="Từ Tuyển dụng ATS & Phân ca → Chấm công / OT → Phê duyệt C1/C2 → Tính lương BHXH/TNCN 2026 → Báo cáo D02-LT & 05/KK-TNCN."
         steps={workflowSteps}
         activeStepId={approvalPending > 0 ? 'b4' : 'b5'}
