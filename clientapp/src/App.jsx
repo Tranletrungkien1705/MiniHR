@@ -502,6 +502,14 @@ function Dashboard() {
   }
   useEffect(() => { load() }, [])
 
+  const dashExportConfig = useMemo(() => ({
+    screenKey: 'hr-dashboard',
+    title: 'Bảng điều khiển Nhân sự & Tiền lương MiniHR',
+    onExportExcel: () => downloadExport(api.exportExcelUrl(), 'MiniHR-TongQuan.xlsx'),
+    onExportPdf: () => downloadExport(api.exportPdfUrl(), 'MiniHR-TongQuan.pdf')
+  }), [])
+  useVinaPageExport(dashExportConfig, [dashExportConfig])
+
   if (!d) return <div className="card"><Flash msg={msg} onClose={() => setMsg(null)} /><p className="muted">Đang tải tổng quan nhân sự…</p></div>
 
   const deptBars = (d.byDept || []).map(x => ({ code: x.code, label: x.dept, value: x.count }))
@@ -522,13 +530,6 @@ function Dashboard() {
   }
 
   const approvalPending = (d.pendingLeaves || 0) + (d.pendingOvertimes || 0)
-  const dashExportConfig = useMemo(() => ({
-    screenKey: 'hr-dashboard',
-    title: 'Bảng điều khiển Nhân sự & Tiền lương MiniHR',
-    onExportExcel: () => downloadExport(api.exportExcelUrl(), 'MiniHR-TongQuan.xlsx'),
-    onExportPdf: () => downloadExport(api.exportPdfUrl(), 'MiniHR-TongQuan.pdf')
-  }), [])
-  useVinaPageExport(dashExportConfig, [dashExportConfig])
   const workflowSteps = [
     {
       id: 'b1',
