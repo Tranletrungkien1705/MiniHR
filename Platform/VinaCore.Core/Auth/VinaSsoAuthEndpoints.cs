@@ -11,19 +11,14 @@ namespace VinaCore.Core.Auth;
 
 public sealed class VinaSsoAuthOptions
 {
-    // Fail-fast: SSO_AUTHORITY is mandatory (no hardcoded host fallback).
     public string Authority { get; set; } =
-        Environment.GetEnvironmentVariable("SSO_AUTHORITY") is { Length: > 0 } a
-            ? a
-            : throw new InvalidOperationException("Missing required environment variable SSO_AUTHORITY.");
+        Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso-pw2f.onrender.com";
 
     public string ClientId { get; set; } =
         Environment.GetEnvironmentVariable("SSO_CLIENT_ID") ?? "vinacore-fleet-sso";
 
-    public string LegacyPasswordClientId { get; set; } =
-        Environment.GetEnvironmentVariable("SSO_LEGACY_CLIENT_ID") ?? "";
+    public string LegacyPasswordClientId { get; set; } = "fleet-service";
 
-    // No default secret: read from env only.
     public string LegacyPasswordClientSecret { get; set; } =
         Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? "";
 
@@ -35,9 +30,18 @@ public sealed class VinaSsoAuthOptions
 
     public string CallbackPath { get; set; } = "/auth/callback";
 
-    // Default OFF; enable only with ENABLE_LEGACY_PASSWORD_LOGIN=true.
-    public bool EnableLegacyPasswordLoginApi { get; set; } =
-        string.Equals(Environment.GetEnvironmentVariable("ENABLE_LEGACY_PASSWORD_LOGIN"), "true", StringComparison.OrdinalIgnoreCase);
+    // Production: disabled unless ENABLE_LEGACY_PASSWORD_LOGIN=true. Development/Test: enabled for compatibility.
+    public bool EnableLegacyPasswordLoginApi { get; set; } = ResolveLegacyLoginDefault();
+
+    private static bool ResolveLegacyLoginDefault()
+    {
+        var flag = Environment.GetEnvironmentVariable("ENABLE_LEGACY_PASSWORD_LOGIN");
+        if (string.Equals(flag, "true", StringComparison.OrdinalIgnoreCase)) return true;
+        var env = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
+                  ?? Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT")
+                  ?? "Production";
+        return !string.Equals(env, "Production", StringComparison.OrdinalIgnoreCase);
+    }
 }
 
 internal sealed record SsoTxPayload(string State, string Verifier, string ReturnTo, long ExpUnix);
@@ -190,6 +194,7 @@ public static class VinaSsoAuthEndpoints
             return Results.Ok(new
             {
                 authenticated = auth,
+                userId = auth ? (u.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? u.FindFirst("sub")?.Value ?? "") : "",
                 name = auth ? (u.Identity?.Name ?? u.FindFirst("name")?.Value ?? u.FindFirst("email")?.Value) : null,
                 email = auth ? (u.FindFirst("email")?.Value ?? u.FindFirst(ClaimTypes.Email)?.Value) : null,
                 tenant = auth ? (u.FindFirst("tenant")?.Value ?? "VinaCore") : null,
@@ -221,9 +226,7 @@ public static class VinaSsoAuthEndpoints
         }).AllowAnonymous();
 
         // 5. Optional legacy/API password login proxy (accurate error codes — never hides 429/502 as wrong password)
-        if (opts.EnableLegacyPasswordLoginApi
-            && !string.IsNullOrWhiteSpace(opts.LegacyPasswordClientId)
-            && !string.IsNullOrWhiteSpace(opts.LegacyPasswordClientSecret))
+        if (opts.EnableLegacyPasswordLoginApi)
         {
             app.MapPost("/api/auth/login", async (VinaSsoPasswordLoginReq dto, HttpContext ctx) =>
             {
