@@ -59,6 +59,11 @@ export function Icon({ name, size = 16 }) {
     case 'external':  return <svg {...props}><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
     case 'chevron-left':  return <svg {...props}><polyline points="15 18 9 12 15 6"/></svg>
     case 'chevron-right': return <svg {...props}><polyline points="9 18 15 12 9 6"/></svg>
+    case 'chevron-down':  return <svg {...props}><polyline points="6 9 12 15 18 9"/></svg>
+    case 'menu':          return <svg {...props}><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+    case 'x':             return <svg {...props}><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    case 'panel-left-close': return <svg {...props}><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></svg>
+    case 'panel-left-open':  return <svg {...props}><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/></svg>
     default:          return <svg {...props}><circle cx="12" cy="12" r="9"/><path d="M12 8v4l2.5 2.5"/></svg>
   }
 }

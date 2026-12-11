@@ -8,7 +8,9 @@ import { Commissions, Payrolls } from './pages/PayrollAndCommissions'
 import { ReportsBI } from './pages/ReportsBI'
 import { ChecklistsPage, PerformanceOKR, RecruitmentATS } from './pages/RecruitmentAndPerformance'
 import {
-  VinaAppRail,
+  VinaAppSwitcherButton,
+  VinaNotifBell,
+  VinaRowDetailHost,
   VinaCopilotDrawer,
   VinaConsentCheckbox,
   VinaPageExportProvider,
@@ -75,7 +77,7 @@ function ShellLayout({ externalRefresh = 0 }) {
   const [ssoError, setSsoError] = useState(() => {
     try { return new URLSearchParams(window.location.search).get('sso_error') || '' } catch { return '' }
   })
-  const [openGroups, setOpenGroups] = useState([])
+  const [openGroups, setOpenGroups] = useState({})
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [cmdOpen, setCmdOpen] = useState(false)
   const [orgs, setOrgs] = useState([])
@@ -209,8 +211,8 @@ function ShellLayout({ externalRefresh = 0 }) {
     return () => window.removeEventListener('keydown', h)
   }, [])
 
-  const isGroupOpen = (id) => navFilter.trim() !== '' || openGroups.includes(id)
-  const toggleGroup = (id) => setOpenGroups(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]))
+  const isGroupOpen = (id) => navFilter.trim() !== '' || Boolean(openGroups[id])
+  const toggleGroup = (id) => setOpenGroups(prev => ({ ...prev, [id]: !prev[id] }))
 
   if (!session.checked || (!session.authenticated && !ssoError)) {
     return (
@@ -245,32 +247,39 @@ function ShellLayout({ externalRefresh = 0 }) {
   }
 
   return (
-    <div style={{ display: 'flex', width: '100%', minHeight: '100vh' }}>
-    <VinaAppRail activeKey="SSO" />
-    <div className="hr-shell" style={{ flex: 1, minWidth: 0 }}>
+    <div className="hr-shell">
+      <VinaRowDetailHost />
       <header className="hr-topbar">
-        <button type="button" className="hr-menu-btn" aria-label="Mở menu" onClick={() => setMobileNavOpen(v => !v)}>☰</button>
-        <button type="button" className="hr-collapse-top" aria-label="Thu gọn / mở rộng thanh bên" title="Thu gọn / mở rộng thanh bên" onClick={() => setSidebarCollapsed(v => !v)}>{sidebarCollapsed ? '☰' : '⇄'}</button>
-        <NavLink to="/" className="hr-brand">
-          <div className="hr-brand-mark">MH</div>
-          <div>
-            <div className="hr-brand-name">MiniHR</div>
-            <div className="hr-brand-sub">Nhân sự &amp; Tiền lương</div>
-          </div>
-        </NavLink>
+        <div className="hr-top-left">
+          <button type="button" className="hr-menu-btn" aria-label="Mở menu" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen(v => !v)}>
+            <Icon name="menu" size={18} />
+          </button>
+          <button type="button" className="hr-collapse-top" aria-label="Thu gọn / mở rộng thanh bên" title="Thu gọn / mở rộng thanh bên" onClick={() => setSidebarCollapsed(v => !v)}>
+            <Icon name={sidebarCollapsed ? 'panel-left-open' : 'panel-left-close'} size={17} />
+          </button>
+          <VinaAppSwitcherButton />
+          <NavLink to="/" className="hr-brand">
+            <div className="hr-brand-mark">MH</div>
+            <div>
+              <div className="hr-brand-name">MiniHR</div>
+              <div className="hr-brand-sub">Nhân sự &amp; Tiền lương</div>
+            </div>
+          </NavLink>
+        </div>
         <div className="hr-top-context">
           <span>{activeMod.label}</span>
           <span style={{ opacity: 0.45 }}>/</span>
           <strong>{activeItem?.label}</strong>
         </div>
         <div className="hr-top-right">
-          <VinaLanguageSwitcher />
-          <button type="button" className="hr-top-btn" onClick={() => setCmdOpen(true)}>
+          <button type="button" className="hr-top-btn hr-cmd-btn" onClick={() => setCmdOpen(true)}>
             <Icon name="search" size={14} /><span>Tìm nhanh</span><span className="hr-kbd">Ctrl+K</span>
           </button>
+          <VinaNotifBell />
+          <VinaLanguageSwitcher />
           {session.authenticated ? (
             <>
-              <span className="hr-top-btn" style={{ cursor: 'default' }}>
+              <span className="hr-top-btn hr-user-pill" style={{ cursor: 'default' }} title={session.email || session.name || ''}>
                 {session.tenant ? `[${session.tenant}] ` : ''}{session.name || session.email || 'Tài khoản'}
               </span>
               <button type="button" className="hr-top-btn" onClick={handleLogout}>
@@ -300,7 +309,7 @@ function ShellLayout({ externalRefresh = 0 }) {
                 <Icon name={sidebarCollapsed ? 'chevron-right' : 'chevron-left'} size={15} />
               </button>
               <button type="button" className="hr-collapse-btn hr-mobile-close" onClick={() => setMobileNavOpen(false)} aria-label="Đóng menu">
-                ✕
+                <Icon name="x" size={15} />
               </button>
             </div>
           </div>
@@ -308,18 +317,27 @@ function ShellLayout({ externalRefresh = 0 }) {
             <input value={navFilter} onChange={e => setNavFilter(e.target.value)} placeholder="Lọc chức năng & Master..." />
           </div>
           <nav className="hr-subnav" aria-label="Menu chức năng MiniHR">
-            {visibleTiers.map(tier => (
-              <React.Fragment key={tier.id}>
-                <button type="button" className="hr-nav-group hr-nav-group-btn" aria-expanded={isGroupOpen(tier.id)} onClick={() => toggleGroup(tier.id)}>
-                  <span>{tier.tierTitle}</span><span aria-hidden="true">{isGroupOpen(tier.id) ? '▾' : '▸'}</span>
-                </button>
-                {isGroupOpen(tier.id) && tier.items.map(it => (
-                  <NavLink key={it.to} to={it.to} end={it.end} onClick={() => setMobileNavOpen(false)} className={({ isActive }) => `hr-sublink ${isActive ? 'active' : ''}`}>
-                    <Icon name={it.icon} size={15} /><span>{it.label}</span>
-                  </NavLink>
-                ))}
-              </React.Fragment>
-            ))}
+            {visibleTiers.map(tier => {
+              const expanded = isGroupOpen(tier.id)
+              return (
+                <div key={tier.id} className="hr-nav-section">
+                  <button type="button" className="hr-nav-group hr-nav-group-btn" aria-expanded={expanded} onClick={() => toggleGroup(tier.id)}>
+                    <span className="hr-nav-group-label">
+                      <Icon name={tier.icon} size={14} />
+                      <span>{tier.tierTitle}</span>
+                    </span>
+                    <span className="hr-nav-group-chev" aria-hidden="true">
+                      <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={15} />
+                    </span>
+                  </button>
+                  {expanded && tier.items.map(it => (
+                    <NavLink key={it.to} to={it.to} end={it.end} onClick={() => setMobileNavOpen(false)} className={({ isActive }) => `hr-sublink ${isActive ? 'active' : ''}`}>
+                      <Icon name={it.icon} size={15} /><span>{it.label}</span>
+                    </NavLink>
+                  ))}
+                </div>
+              )
+            })}
             {visibleTiers.length === 0 && (
               <div className="muted" style={{ padding: '12px 10px' }}>Không tìm thấy mục phù hợp.</div>
             )}
@@ -437,7 +455,6 @@ function ShellLayout({ externalRefresh = 0 }) {
           </div>
         </div>
       )}
-    </div>
     </div>
   )
 }
