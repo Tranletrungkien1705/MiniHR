@@ -10,7 +10,6 @@ import { PayrollDetailPage } from './pages/PayrollDetailPage'
 import { ReportsBI } from './pages/ReportsBI'
 import { ChecklistsPage, PerformanceOKR, RecruitmentATS } from './pages/RecruitmentAndPerformance'
 import {
-  VinaAppSwitcherButton,
   VinaNotifBell,
   VinaRowDetailHost,
   VinaCopilotDrawer,
@@ -23,6 +22,7 @@ import {
   useVinaPageExport,
   useVinaPageExportContext
 } from './vinacore-ui/index.js'
+import { VinaSkyTopbar } from './vinacore-ui/components/VinaSkyTopbar.jsx'
 
 const MODULES = [
   {
@@ -75,13 +75,9 @@ function matchItem(it, pathname) {
 }
 
 function ShellLayout({ externalRefresh = 0 }) {
-  const [navFilter, setNavFilter] = useState('')
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [ssoError, setSsoError] = useState(() => {
     try { return new URLSearchParams(window.location.search).get('sso_error') || '' } catch { return '' }
   })
-  const [openGroups, setOpenGroups] = useState({})
-  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [cmdOpen, setCmdOpen] = useState(false)
   const [orgs, setOrgs] = useState([])
   const [currentOrgId, setCurrentOrgId] = useState('')
@@ -205,15 +201,21 @@ function ShellLayout({ externalRefresh = 0 }) {
   const flatItems = useMemo(() => MODULES.flatMap(m => m.items.map(it => ({ ...it, group: m.label, path: it.to }))), [])
   const activeMod = useMemo(() => MODULES.find(m => m.items.some(it => matchItem(it, loc.pathname))) || MODULES[3], [loc.pathname])
   const activeItem = useMemo(() => flatItems.find(it => matchItem(it, loc.pathname)) || activeMod.items[0], [flatItems, activeMod, loc.pathname])
-  const visibleTiers = useMemo(() => {
-    const q = navFilter.trim().toLowerCase()
-    if (!q) return MODULES
-    return MODULES.map(m => ({
-      ...m,
-      items: m.items.filter(it => `${it.label} ${m.tierTitle}`.toLowerCase().includes(q))
-    })).filter(m => m.items.length > 0)
-  }, [navFilter])
 
+  const skyGroups = useMemo(() => {
+    const ordered = [MODULES[3], MODULES[0], MODULES[1], MODULES[2]]
+    return ordered.map(m => ({
+      id: m.id,
+      label: m.label,
+      items: m.items.map(it => ({
+        id: `${m.id}:${it.to}`,
+        label: it.label,
+        to: it.to,
+        end: it.end,
+        active: matchItem(it, loc.pathname)
+      }))
+    }))
+  }, [loc.pathname])
 
   const exportVisible = !NO_EXPORT_ROUTES.includes(loc.pathname) &&
     (typeof exportConfig?.onExportExcel === 'function' || typeof exportConfig?.onExportPdf === 'function')
@@ -228,7 +230,6 @@ function ShellLayout({ externalRefresh = 0 }) {
 
   useEffect(() => { loadOrgs() }, [])
   useEffect(() => {
-    setMobileNavOpen(false)
     try { window.getSelection()?.removeAllRanges() } catch {}
     const t = setTimeout(() => { try { window.getSelection()?.removeAllRanges() } catch {} }, 80)
     return () => clearTimeout(t)
@@ -242,9 +243,6 @@ function ShellLayout({ externalRefresh = 0 }) {
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
   }, [])
-
-  const isGroupOpen = (id) => navFilter.trim() !== '' || Boolean(openGroups[id])
-  const toggleGroup = (id) => setOpenGroups(prev => ({ ...prev, [id]: !prev[id] }))
 
   if (!session.checked || (!session.authenticated && (!ssoError || ssoRetrying))) {
     return (
@@ -276,143 +274,82 @@ function ShellLayout({ externalRefresh = 0 }) {
   }
 
   return (
-    <div className="hr-shell">
+    <div className="vsky-shell">
       <VinaRowDetailHost />
-      <header className="hr-topbar">
-        <div className="hr-top-left">
-          <button type="button" className="hr-menu-btn" aria-label="Mở menu" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen(v => !v)}>
-            <Icon name="menu" size={18} />
-          </button>
-          <button type="button" className="hr-collapse-top" aria-label="Thu gọn / mở rộng thanh bên" title="Thu gọn / mở rộng thanh bên" onClick={() => setSidebarCollapsed(v => !v)}>
-            <Icon name={sidebarCollapsed ? 'panel-left-open' : 'panel-left-close'} size={17} />
-          </button>
-          <VinaAppSwitcherButton />
-          <NavLink to="/" className="hr-brand">
-            <div className="hr-brand-mark">MH</div>
-            <div>
-              <div className="hr-brand-name">MiniHR</div>
-              <div className="hr-brand-sub">Nhân sự &amp; Tiền lương</div>
-            </div>
-          </NavLink>
-        </div>
-        <div className="hr-top-context">
-          <span>{activeMod.label}</span>
-          <span style={{ opacity: 0.45 }}>/</span>
-          <strong>{activeItem?.label}</strong>
-        </div>
-        <div className="hr-top-right">
-          <button type="button" className="hr-top-btn hr-cmd-btn" onClick={() => setCmdOpen(true)}>
-            <Icon name="search" size={14} /><span>Tìm nhanh</span><span className="hr-kbd">Ctrl+K</span>
-          </button>
-          <VinaNotifBell />
-          <VinaLanguageSwitcher />
-          {session.authenticated ? (
-            <>
-              <span className="hr-top-btn hr-user-pill" style={{ cursor: 'default' }} title={session.email || session.name || ''}>
-                {session.tenant ? `[${session.tenant}] ` : ''}{session.name || session.email || 'Tài khoản'}
-              </span>
-              <button type="button" className="hr-top-btn" onClick={handleLogout}>
-                Đăng xuất
-              </button>
-            </>
-          ) : (
-            <>
-              <button type="button" className="hr-top-btn" onClick={startSsoLogin}>
-                Đăng nhập MiniSSO
-              </button>
-              <a href={session.ssoRegisterUrl || '#'} className="hr-top-btn">
-                Đăng ký
-              </a>
-            </>
-          )}
-        </div>
-      </header>
-
-      <div className="hr-body">
-        {mobileNavOpen && <div className="mobile-nav-backdrop" onClick={() => setMobileNavOpen(false)} />}
-        <aside className={`hr-sidebar ${sidebarCollapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
-          <div className="hr-sidebar-head">
-            <span className="hr-sidebar-title">Chức năng chính</span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <button type="button" className="hr-collapse-btn" onClick={() => setSidebarCollapsed(v => !v)} aria-label="Thu gọn menu">
-                <Icon name={sidebarCollapsed ? 'chevron-right' : 'chevron-left'} size={15} />
-              </button>
-              <button type="button" className="hr-collapse-btn hr-mobile-close" onClick={() => setMobileNavOpen(false)} aria-label="Đóng menu">
-                <Icon name="x" size={15} />
-              </button>
-            </div>
-          </div>
-          <div className="hr-sidebar-search">
-            <input value={navFilter} onChange={e => setNavFilter(e.target.value)} placeholder="Lọc chức năng & Master..." />
-          </div>
-          <nav className="hr-subnav" aria-label="Menu chức năng MiniHR">
-            {visibleTiers.map(tier => {
-              const expanded = isGroupOpen(tier.id)
-              return (
-                <div key={tier.id} className="hr-nav-section">
-                  <button type="button" className="hr-nav-group hr-nav-group-btn" aria-expanded={expanded} onClick={() => toggleGroup(tier.id)}>
-                    <span className="hr-nav-group-label">
-                      <Icon name={tier.icon} size={14} />
-                      <span>{tier.tierTitle}</span>
-                    </span>
-                    <span className="hr-nav-group-chev" aria-hidden="true">
-                      <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={15} />
-                    </span>
-                  </button>
-                  {expanded && tier.items.map(it => (
-                    <NavLink key={it.to} to={it.to} end={it.end} onClick={() => setMobileNavOpen(false)} className={({ isActive }) => `hr-sublink ${isActive ? 'active' : ''}`}>
-                      <Icon name={it.icon} size={15} /><span>{it.label}</span>
-                    </NavLink>
-                  ))}
-                </div>
-              )
-            })}
-            {visibleTiers.length === 0 && (
-              <div className="muted" style={{ padding: '12px 10px' }}>Không tìm thấy mục phù hợp.</div>
+      <VinaSkyTopbar
+        brandName="MiniHR"
+        brandSub="Nhân sự & Lương"
+        brandMark="MH"
+        onBrandClick={() => navigate('/')}
+        groups={skyGroups}
+        onNavigate={(item) => item?.to && navigate(item.to)}
+        showAppSwitcher={true}
+        rightSlot={
+          <>
+            <button type="button" className="hr-top-btn hr-cmd-btn" onClick={() => setCmdOpen(true)} title="Tìm nhanh (Ctrl+K)">
+              <Icon name="search" size={14} /><span className="hr-cmd-label">Tìm nhanh</span><span className="hr-kbd">Ctrl+K</span>
+            </button>
+            <VinaNotifBell />
+            <VinaLanguageSwitcher />
+            {session.authenticated ? (
+              <>
+                <span className="hr-top-btn hr-user-pill" style={{ cursor: 'default' }} title={session.email || session.name || ''}>
+                  {session.tenant ? `[${session.tenant}] ` : ''}{session.name || session.email || 'Tài khoản'}
+                </span>
+                <button type="button" className="hr-top-btn" onClick={handleLogout}>
+                  Đăng xuất
+                </button>
+              </>
+            ) : (
+              <>
+                <button type="button" className="hr-top-btn" onClick={startSsoLogin}>
+                  Đăng nhập MiniSSO
+                </button>
+                <a href={session.ssoRegisterUrl || '#'} className="hr-top-btn">
+                  Đăng ký
+                </a>
+              </>
             )}
-          </nav>
-          <div className="hr-sidebar-foot">
-            <span>MiniHR Pro 2026</span><span className="mono" style={{ fontSize: 10.5, color: 'var(--brand)' }}>Bảng lương VN</span>
-          </div>
-        </aside>
+          </>
+        }
+      />
 
-        <div className="hr-main">
-          <div className="hr-subbar">
-            <div className="breadcrumb">
-              <span>MiniHR</span><span>›</span><span>{activeMod.label}</span><span>›</span><strong>{activeItem?.label}</strong>
-            </div>
-            <div className="subbar-right">
-              {exportVisible && typeof exportConfig?.onExportExcel === 'function' && (
-                <button type="button" className="btn xs success" disabled={!!exportBusy} onClick={() => handlePageExport('xlsx')}
-                  title={`Xuất Excel (.xlsx) · ${exportConfig?.title || activeItem?.label || 'MiniHR'}`}>
-                  {exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}
-                </button>
-              )}
-              {exportVisible && typeof exportConfig?.onExportPdf === 'function' && (
-                <button type="button" className="btn xs" disabled={!!exportBusy} onClick={() => handlePageExport('pdf')}
-                  title={`In / Tải PDF · ${exportConfig?.title || activeItem?.label || 'MiniHR'}`}>
-                  {exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
-                </button>
-              )}
-              <div className="topbar-pill">
-                <span className="muted">Đơn vị:</span>
-                <select className="hr-org-select" value={currentOrgId} aria-label="Chuyển đổi đơn vị"
-                  onChange={e => handleOrgSwitch(e.target.value)}>
-                  {orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
-                </select>
-              </div>
-              <button type="button" className="btn xs ghost" onClick={() => setConsentOpen(true)} title="Quyền riêng tư tự nguyện NĐ 13/2023">NĐ 13/2023</button>
-              <a href={session.ssoPortalUrl || '#'} target="_blank" rel="noreferrer" className="btn xs ghost">Portal ↗</a>
-              <a href="/swagger" target="_blank" rel="noreferrer" className="btn xs ghost">Swagger</a>
-            </div>
+      <main className="vsky-main">
+        <div className="hr-subbar">
+          <div className="breadcrumb">
+            <span>MiniHR</span><span>›</span><span>{activeMod.label}</span><span>›</span><strong>{activeItem?.label}</strong>
           </div>
-          <main className="content-body" key={`${orgVersion}-${externalRefresh}`}>
-            <Flash msg={shellOk} onClose={() => setShellOk(null)} />
-            <Flash msg={shellErr} onClose={() => setShellErr(null)} />
-            <Outlet context={{ onOrgSwitched: () => { loadOrgs(); setOrgVersion(v => v + 1) } }} />
-          </main>
+          <div className="subbar-right">
+            {exportVisible && typeof exportConfig?.onExportExcel === 'function' && (
+              <button type="button" className="btn xs success" disabled={!!exportBusy} onClick={() => handlePageExport('xlsx')}
+                title={`Xuất Excel (.xlsx) · ${exportConfig?.title || activeItem?.label || 'MiniHR'}`}>
+                {exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}
+              </button>
+            )}
+            {exportVisible && typeof exportConfig?.onExportPdf === 'function' && (
+              <button type="button" className="btn xs" disabled={!!exportBusy} onClick={() => handlePageExport('pdf')}
+                title={`In / Tải PDF · ${exportConfig?.title || activeItem?.label || 'MiniHR'}`}>
+                {exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
+              </button>
+            )}
+            <div className="topbar-pill">
+              <span className="muted">Đơn vị:</span>
+              <select className="hr-org-select" value={currentOrgId} aria-label="Chuyển đổi đơn vị"
+                onChange={e => handleOrgSwitch(e.target.value)}>
+                {orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+              </select>
+            </div>
+            <button type="button" className="btn xs ghost" onClick={() => setConsentOpen(true)} title="Quyền riêng tư tự nguyện NĐ 13/2023">NĐ 13/2023</button>
+            <a href={session.ssoPortalUrl || '#'} target="_blank" rel="noreferrer" className="btn xs ghost">Portal ↗</a>
+            <a href="/swagger" target="_blank" rel="noreferrer" className="btn xs ghost">Swagger</a>
+          </div>
         </div>
-      </div>
+        <div className="content-body" key={`${orgVersion}-${externalRefresh}`}>
+          <Flash msg={shellOk} onClose={() => setShellOk(null)} />
+          <Flash msg={shellErr} onClose={() => setShellErr(null)} />
+          <Outlet context={{ onOrgSwitched: () => { loadOrgs(); setOrgVersion(v => v + 1) } }} />
+        </div>
+      </main>
 
       <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} items={flatItems} onNavigate={p => navigate(p)} />
 
