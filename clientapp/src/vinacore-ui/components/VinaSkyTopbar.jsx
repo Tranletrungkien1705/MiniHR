@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { VinaAppSwitcherButton } from './VinaTopbarHub.jsx';
+import { VinaCrossAppIntegrationsButton } from './VinaCrossAppIntegrations.jsx';
 import './vina-sky-topbar.css';
 
 const MenuIcon = () => (
@@ -461,6 +462,7 @@ export function VinaSkyTopbar({
         </div>
 
         <div className="vsky-topbar-right" ref={rightControlsRef}>
+          <VinaCrossAppIntegrationsButton brandName={brandName} />
           {rightSlot}
         </div>
       </header>

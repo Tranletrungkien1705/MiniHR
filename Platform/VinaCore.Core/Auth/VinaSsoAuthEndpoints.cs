@@ -687,6 +687,9 @@ public static class VinaSsoAuthEndpoints
             }).AllowAnonymous();
         }
 
+        // Auto-wire Shared Cross-App Integration Facade (/api/v1/integrations/* -> QinvoiceLite, MiniContract, MiniSign, MiniLoyalty)
+        VinaCore.Core.Integrations.VinaSharedServicesEndpoints.MapVinaSharedServicesEndpoints(app);
+
         return app;
     }
 
