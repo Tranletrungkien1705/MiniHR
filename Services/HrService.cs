@@ -106,6 +106,7 @@ public interface IHrService
     Task<List<PayrollRun>> PayrollsAsync();
     Task<PayrollRun?> GetPayrollAsync(int id);
     Task<(bool ok, string msg, int id)> RunPayrollAsync(string period);
+    Task<(bool ok, string msg, int id)> RecalculatePayrollAsync(int id);
     Task ClosePayrollAsync(int id);
     Task<(bool ok, string msg)> ReopenPayrollAsync(int id, string reason);
 
@@ -321,6 +322,8 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
         if (e.LeaveBalanceDays <= 0m) e.LeaveBalanceDays = e.AnnualLeaveDays;
         db.Employees.Add(e);
         await db.SaveChangesAsync();
+        await RecordAuditAsync("CreateEmployee", "Employee", e.Id.ToString(), $"Tạo mới hồ sơ {e.Code} — {e.FullName} (Lương CB {e.BaseSalary:N0}đ)");
+        await db.SaveChangesAsync();
         return e.Id;
     }
 
@@ -359,6 +362,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
             e.LeaveBalanceDays = annualLeaveDays.Value;
         }
         if (status.HasValue) e.Status = status.Value;
+        await RecordAuditAsync("UpdateEmployee", "Employee", e.Id.ToString(), $"Cập nhật hồ sơ {e.Code} — {e.FullName} (Lương CB {e.BaseSalary:N0}đ, MST {e.TaxCode ?? "—"}, BHXH {e.SocialInsNo ?? "—"})");
         await db.SaveChangesAsync();
         return e;
     }
@@ -930,12 +934,8 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
 
     public Task<PayrollRun?> GetPayrollAsync(int id) => db.PayrollRuns.Include(p => p.Lines).FirstOrDefaultAsync(p => p.Id == id);
 
-    public async Task<(bool ok, string msg, int id)> RunPayrollAsync(string period)
+    private async Task<List<PayrollLine>> BuildPayrollLinesAsync(string period, DateTime monthStart)
     {
-        if (string.IsNullOrWhiteSpace(period)) return (false, "Cần kỳ (yyyy-MM).", 0);
-        if (await db.PayrollRuns.AnyAsync(p => p.Period == period)) return (false, "Kỳ này đã có bảng lương.", 0);
-        if (!DateTime.TryParseExact(period + "-01", "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var monthStart))
-            return (false, "Kỳ không hợp lệ (yyyy-MM).", 0);
         var monthEnd = monthStart.AddMonths(1);
         var periodLastDay = monthEnd.AddDays(-1);
 
@@ -956,7 +956,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
             .Where(c => c.Period == period && c.Status == CommissionStatus.Approved)
             .ToListAsync();
 
-        var run = new PayrollRun { Period = period, CreatedAt = VnTime.Now };
+        var lines = new List<PayrollLine>();
         foreach (var e in emps)
         {
             decimal unpaidLeaveDays = 0m;
@@ -995,15 +995,48 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
                 TaxableAllowances: e.TransportAllowance + e.PhoneAllowance + e.ResponsibilityAllowance
             ));
 
-            run.Lines.Add(Seeder.ToPayrollLine(e.OrgId != Guid.Empty ? e.OrgId : tenant.OrgId, e, calc));
+            lines.Add(Seeder.ToPayrollLine(e.OrgId != Guid.Empty ? e.OrgId : tenant.OrgId, e, calc));
         }
 
+        return lines;
+    }
+
+    public async Task<(bool ok, string msg, int id)> RunPayrollAsync(string period)
+    {
+        if (string.IsNullOrWhiteSpace(period)) return (false, "Cần kỳ (yyyy-MM).", 0);
+        if (await db.PayrollRuns.AnyAsync(p => p.Period == period)) return (false, "Kỳ này đã có bảng lương.", 0);
+        if (!DateTime.TryParseExact(period + "-01", "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var monthStart))
+            return (false, "Kỳ không hợp lệ (yyyy-MM).", 0);
+
+        var run = new PayrollRun { Period = period, CreatedAt = VnTime.Now };
+        run.Lines = await BuildPayrollLinesAsync(period, monthStart);
         run.TotalGross = run.Lines.Sum(l => l.GrossPay);
         run.TotalEmployerCost = run.Lines.Sum(l => l.TotalEmployerCost);
 
         db.PayrollRuns.Add(run);
         await db.SaveChangesAsync();
-        return (true, $"Đã tính lương chuẩn VN 2024–2026 kỳ {period} ({emps.Count} NV).", run.Id);
+        await RecordAuditAsync("RunPayroll", "PayrollRun", run.Id.ToString(), $"Khởi tạo & tính lương kỳ {period} ({run.Lines.Count} NV, Net {run.Total:N0}đ)");
+        await db.SaveChangesAsync();
+        return (true, $"Đã tính lương chuẩn VN 2024–2026 kỳ {period} ({run.Lines.Count} NV).", run.Id);
+    }
+
+    public async Task<(bool ok, string msg, int id)> RecalculatePayrollAsync(int id)
+    {
+        var run = await db.PayrollRuns.Include(p => p.Lines).FirstOrDefaultAsync(p => p.Id == id);
+        if (run == null) return (false, "Không tìm thấy bảng lương.", 0);
+        if (run.Closed) return (false, "Bảng lương đã chốt sổ — cần mở lại kỳ lương trước khi tính lại.", id);
+        if (!DateTime.TryParseExact(run.Period + "-01", "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var monthStart))
+            return (false, "Kỳ không hợp lệ (yyyy-MM).", id);
+
+        var newLines = await BuildPayrollLinesAsync(run.Period, monthStart);
+        db.PayrollLines.RemoveRange(run.Lines);
+        run.Lines = newLines;
+        run.TotalGross = run.Lines.Sum(l => l.GrossPay);
+        run.TotalEmployerCost = run.Lines.Sum(l => l.TotalEmployerCost);
+
+        await RecordAuditAsync("RecalculatePayroll", "PayrollRun", run.Id.ToString(), $"Tính lại bảng lương kỳ {run.Period} ({run.Lines.Count} NV, Net {run.Total:N0}đ)");
+        await db.SaveChangesAsync();
+        return (true, $"Đã tính lại bảng lương kỳ {run.Period} ({run.Lines.Count} NV).", run.Id);
     }
 
     public async Task ClosePayrollAsync(int id)
@@ -1011,6 +1044,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
         var p = await db.PayrollRuns.FirstOrDefaultAsync(x => x.Id == id) ?? throw new KeyNotFoundException();
         p.Closed = true;
         p.ClosedAt = VnTime.Now;
+        await RecordAuditAsync("ClosePayroll", "PayrollRun", p.Id.ToString(), $"Chốt sổ bảng lương kỳ {p.Period}");
         await db.SaveChangesAsync();
     }
 
@@ -1024,6 +1058,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
         p.Closed = false;
         p.ReopenReason = reason.Trim();
         p.ReopenedAt = VnTime.Now;
+        await RecordAuditAsync("ReopenPayroll", "PayrollRun", p.Id.ToString(), $"Mở lại kỳ bảng lương {p.Period}: {p.ReopenReason}");
         await db.SaveChangesAsync();
         return (true, $"Đã mở lại kỳ bảng lương {p.Period}.");
     }

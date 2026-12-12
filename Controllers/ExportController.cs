@@ -22,6 +22,14 @@ public class ExportController(IHrExportService exportSvc) : ControllerBase
         return File(bytes, "application/pdf", $"MiniHR-BaoCao-{VnTime.Today:yyyyMMdd}.pdf");
     }
 
+    [HttpGet("employees/{id:int}/profile.pdf")]
+    public async Task<IActionResult> ExportEmployeeProfile(int id)
+    {
+        var bytes = await exportSvc.ExportEmployeeProfilePdfAsync(id);
+        if (bytes == null) return NotFound(new { error = "Không tìm thấy nhân viên." });
+        return File(bytes, "application/pdf", $"HoSoNhanSu-NV{id}-{VnTime.Today:yyyyMMdd}.pdf");
+    }
+
     [HttpGet("employees/{id:int}/payslip.pdf")]
     public async Task<IActionResult> ExportEmployeePayslip(int id, [FromQuery] string? period = null)
     {

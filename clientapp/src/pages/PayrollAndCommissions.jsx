@@ -1,15 +1,16 @@
 import React, { useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { api, COMMMODES, COMMSTATUS, exportCurrentTable, fmtDate, fmtMoney, vnPeriodIso, WAGEREGIONS } from '../api'
-import { Badge, DataTablePager, DetailDrawer, Field, Flash, Icon, Modal, WorkflowStepper } from '../components/EnterprisePrimitives'
+import { Badge, DataTablePager, Field, Flash } from '../components/EnterprisePrimitives'
 import { useVinaPageExport } from '../vinacore-ui/index.js'
 
 export function Payrolls() {
+  const navigate = useNavigate()
   const [tab, setTab] = useState('runs')
   const [rows, setRows] = useState([])
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(15)
   const [totalCount, setTotalCount] = useState(0)
-  const [openId, setOpenId] = useState(null)
   const [period, setPeriod] = useState(vnPeriodIso())
   const [msg, setMsg] = useState(null)
 
@@ -77,25 +78,34 @@ export function Payrolls() {
       ) : (
         <div className="card" style={{ padding: 0 }}>
           <div className="table-wrap">
-            <table>
+            <table data-no-row-detail="true">
               <thead>
                 <tr>
                   <th>Kỳ lương</th><th className="right">Số NV</th><th className="right">Tổng Gross</th>
                   <th className="right">Tổng thực nhận (Net)</th><th className="right">Tổng chi DN (CTC)</th>
-                  <th>Ngày tạo</th><th>Trạng thái</th><th></th>
+                  <th>Ngày tạo</th><th>Trạng thái</th><th className="right">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map(p => (
-                  <tr key={p.id} className="clickable" onClick={() => setOpenId(p.id)}>
-                    <td className="mono"><b>{p.period}</b></td>
+                  <tr
+                    key={p.id}
+                    className="clickable"
+                    onClick={() => navigate(`/payrolls/${p.id}`)}
+                    onDoubleClick={() => navigate(`/payrolls/${p.id}`)}
+                  >
+                    <td className="mono" onClick={ev => ev.stopPropagation()}>
+                      <Link to={`/payrolls/${p.id}`} className="hr-link"><b>{p.period}</b></Link>
+                    </td>
                     <td className="right tnum">{p.lines}</td>
                     <td className="right tnum">{fmtMoney(p.totalGross)}</td>
                     <td className="right tnum"><b>{fmtMoney(p.total)}</b></td>
                     <td className="right tnum" style={{ color: 'var(--brand)' }}><b>{fmtMoney(p.totalEmployerCost)}</b></td>
                     <td>{fmtDate(p.createdAt)}</td>
                     <td>{p.closed ? <Badge text="Đã chốt" css="success" /> : <Badge text="Đang mở" css="info" />}</td>
-                    <td className="right"><span className="muted">Chi tiết →</span></td>
+                    <td className="right" onClick={ev => ev.stopPropagation()}>
+                      <button type="button" className="btn xs ghost" onClick={() => navigate(`/payrolls/${p.id}`)}>Xem chi tiết →</button>
+                    </td>
                   </tr>
                 ))}
                 {rows.length === 0 && <tr><td colSpan={8} className="muted center" style={{ padding: 24 }}>Chưa có kỳ bảng lương.</td></tr>}
@@ -106,139 +116,7 @@ export function Payrolls() {
             onPageSizeChange={ps => { setPageSize(ps); setPage(1) }} />
         </div>
       )}
-
-      <PayrollDrawer id={openId} onClose={() => setOpenId(null)} onUpdated={(txt) => { setMsg({ ok: true, text: txt }); load(page, pageSize) }} />
     </>
-  )
-}
-
-function PayrollDrawer({ id, onClose, onUpdated }) {
-  const [p, setP] = useState(null)
-  const [err, setErr] = useState('')
-  const [reopenMode, setReopenMode] = useState(false)
-  const [reason, setReason] = useState('')
-
-  const load = () => { if (id) api.payroll(id).then(r => setP(r.data)).catch(e => setErr(e.message)) }
-  useEffect(() => { setP(null); setErr(''); setReopenMode(false); setReason(''); load() }, [id])
-
-  const closeRun = async () => {
-    try { await api.closePayroll(id); load(); onUpdated('Đã chốt bảng lương.') }
-    catch (e) { setErr(e.message) }
-  }
-
-  const reopenRun = async () => {
-    try {
-      const r = await api.reopenPayroll(id, reason)
-      setReopenMode(false)
-      setReason('')
-      load()
-      onUpdated(r.data.msg)
-    } catch (e) { setErr(e.message) }
-  }
-
-  return (
-    <DetailDrawer open={Boolean(id)} onClose={onClose}
-      badge={p && <span className="detail-code-pill">PAYROLL {p.period}</span>}
-      title={p ? `Bảng lương kỳ ${p.period}` : 'Đang tải…'}
-      subtitle={p ? `${p.lines.length} NV · Net ${fmtMoney(p.total)} · CTC ${fmtMoney(p.totalEmployerCost)}` : ''}
-      footer={p && (
-        <>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="btn ghost sm"
-              onClick={() => exportCurrentTable(
-                'xlsx',
-                `Bảng lương chi tiết kỳ ${p.period}`,
-                ['Nhân viên', 'Công', 'Lương PR', 'OT', 'Hoa hồng', 'Phụ cấp', 'BH 10.5%', 'TNCN', 'Thực nhận', 'CTC (DN)'],
-                (p.lines || []).map(l => [l.employeeName, `${l.paidDays}/${l.standardDays}`, Number(l.baseSalary || 0), Number(l.overtimePay || 0), Number(l.commissionAmount || 0), Number((l.mealAllowance || 0) + (l.taxableAllowances || 0)), Number(l.totalEmpIns || 0), Number(l.pitTax || 0), Number(l.net || 0), Number(l.totalEmployerCost || 0)]),
-                `Luong_${p.period}`
-              ).catch(e => setErr(e.message))}
-            >
-              Xuất Excel (.xlsx)
-            </button>
-            <button
-              type="button"
-              className="btn ghost sm"
-              onClick={() => exportCurrentTable(
-                'pdf',
-                `CHI TIẾT BẢNG LƯƠNG KỲ ${p.period}`,
-                ['Nhân viên', 'Công', 'Lương PR', 'OT', 'Hoa hồng', 'BH 10.5%', 'TNCN', 'Thực nhận', 'CTC'],
-                (p.lines || []).map(l => [l.employeeName, `${l.paidDays}/${l.standardDays}`, fmtMoney(l.baseSalary), fmtMoney(l.overtimePay), fmtMoney(l.commissionAmount), fmtMoney(l.totalEmpIns), fmtMoney(l.pitTax), fmtMoney(l.net), fmtMoney(l.totalEmployerCost)])
-              ).catch(e => setErr(e.message))}
-            >
-              In / Tải PDF
-            </button>
-            <a href={api.exportPayrollUrl(p.id)} className="btn ghost sm">Xuất CSV</a>
-          </div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="btn gray sm" onClick={onClose}>Đóng</button>
-            {!p.closed ? (
-              <button type="button" className="btn success sm" onClick={closeRun}>Chốt bảng lương</button>
-            ) : (
-              <button type="button" className="btn warn sm" onClick={() => setReopenMode(v => !v)}>Mở lại kỳ lương</button>
-            )}
-          </div>
-        </>
-      )}>
-      {err && <Flash msg={{ ok: false, text: err }} onClose={() => setErr('')} />}
-      {p && (
-        <>
-          <div className="detail-section" style={{ padding: '12px 14px' }}>
-            <WorkflowStepper steps={['Khởi tạo kỳ', 'Tính VN 2024–2026', 'Đã chốt sổ']} currentIdx={p.closed ? 2 : 1} />
-          </div>
-
-          {reopenMode && (
-            <div className="detail-section" style={{ padding: 14 }}>
-              <Field label="Lý do mở lại kỳ bảng lương (>= 5 ký tự) *">
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <input value={reason} onChange={e => setReason(e.target.value)} placeholder="VD: Bổ sung hoa hồng TMĐT hoặc điều chỉnh công..." />
-                  <button type="button" className="btn warn sm" onClick={reopenRun}>Xác nhận mở</button>
-                </div>
-              </Field>
-            </div>
-          )}
-
-          <div className="detail-section">
-            <div className="detail-section-head"><span>Chi tiết phiếu lương ({p.lines.length})</span><Badge text={p.closed ? 'Đã chốt' : 'Đang mở'} css={p.closed ? 'success' : 'info'} /></div>
-            <div className="table-wrap" style={{ border: 'none' }}>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Nhân viên</th><th className="right">Công</th><th className="right">Lương PR</th>
-                    <th className="right">OT</th><th className="right">Hoa hồng</th><th className="right">Phụ cấp</th>
-                    <th className="right">BH 10.5%</th><th className="right">TNCN</th><th className="right">Thực nhận</th><th className="right">CTC (DN)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {p.lines.map((l, i) => (
-                    <tr key={i}>
-                      <td><b>{l.employeeName}</b></td>
-                      <td className="right tnum">{l.paidDays}/{l.standardDays}</td>
-                      <td className="right tnum">{fmtMoney(l.baseSalary)}</td>
-                      <td className="right tnum">{fmtMoney(l.overtimePay)}</td>
-                      <td className="right tnum">{fmtMoney(l.commissionAmount)}</td>
-                      <td className="right tnum">{fmtMoney((l.mealAllowance || 0) + (l.taxableAllowances || 0))}</td>
-                      <td className="right tnum">{fmtMoney(l.totalEmpIns)}</td>
-                      <td className="right tnum">{fmtMoney(l.pitTax)}</td>
-                      <td className="right tnum"><b>{fmtMoney(l.net)}</b></td>
-                      <td className="right tnum muted">{fmtMoney(l.totalEmployerCost)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr>
-                    <td colSpan={8} className="right" style={{ fontWeight: 700 }}>TỔNG CHI THỰC NHẬN / TOTAL CTC</td>
-                    <td className="right tnum" style={{ fontWeight: 800, color: 'var(--brand)' }}>{fmtMoney(p.total)}</td>
-                    <td className="right tnum" style={{ fontWeight: 700 }}>{fmtMoney(p.totalEmployerCost)}</td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-          </div>
-        </>
-      )}
-    </DetailDrawer>
   )
 }
 

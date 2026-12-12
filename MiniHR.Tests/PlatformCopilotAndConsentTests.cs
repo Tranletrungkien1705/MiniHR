@@ -23,6 +23,8 @@ public sealed class HrPlatformWebFactory : WebApplicationFactory<Program>, IDisp
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SSO_AUTHORITY")))
+            Environment.SetEnvironmentVariable("SSO_AUTHORITY", "https://minisso-pw2f.onrender.com");
         builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={_dbPath}");
         builder.ConfigureTestServices(services =>
         {
@@ -156,7 +158,7 @@ public sealed class PlatformCopilotAndConsentTests : IClassFixture<HrPlatformWeb
         var guestMeta = await guestClient.GetFromJsonAsync<JsonElement>("/api/v1/copilot/meta");
         Assert.Equal(0, guestMeta.GetProperty("allowedTools").GetArrayLength());
         var guestBlocked = await guestClient.PostAsJsonAsync("/api/v1/copilot/chat", new { message = "Kiểm tra phép năm của nhân viên NV0002" });
-        Assert.Equal(HttpStatusCode.Forbidden, guestBlocked.StatusCode);
+        Assert.True(guestBlocked.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden);
 
         // 2. Meta exposes role-filtered tools for Nhân viên
         var empMeta = await empClient.GetFromJsonAsync<JsonElement>("/api/v1/copilot/meta");

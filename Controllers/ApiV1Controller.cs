@@ -252,6 +252,62 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     {
         var e = await svc.GetEmployeeAsync(id);
         if (e == null) return NotFound(new { error = "Không tìm thấy nhân viên." });
+
+        var attendances = await db.Attendances.AsNoTracking()
+            .Where(a => a.EmployeeId == id)
+            .OrderByDescending(a => a.WorkDate)
+            .Take(60)
+            .ToListAsync();
+
+        var shiftSchedules = await db.ShiftSchedules.AsNoTracking()
+            .Include(s => s.Shift)
+            .Where(s => s.EmployeeId == id)
+            .OrderByDescending(s => s.WorkDate)
+            .Take(60)
+            .ToListAsync();
+
+        var overtimes = await db.OvertimeRequests.AsNoTracking()
+            .Where(o => o.EmployeeId == id)
+            .OrderByDescending(o => o.WorkDate)
+            .Take(60)
+            .ToListAsync();
+
+        var payrollLines = await db.PayrollLines.AsNoTracking()
+            .Include(l => l.Run)
+            .Where(l => l.EmployeeId == id)
+            .OrderByDescending(l => l.Run.Period)
+            .Take(24)
+            .ToListAsync();
+
+        var commissions = await db.CommissionRecords.AsNoTracking()
+            .Where(c => c.EmployeeId == id)
+            .OrderByDescending(c => c.Period)
+            .Take(36)
+            .ToListAsync();
+
+        var reviews = await db.PerformanceReviews.AsNoTracking()
+            .Include(r => r.Cycle)
+            .Where(r => r.EmployeeId == id)
+            .OrderByDescending(r => r.UpdatedAt)
+            .Take(30)
+            .ToListAsync();
+
+        var checklists = await db.EmployeeChecklists.AsNoTracking()
+            .Include(cl => cl.Items)
+            .Where(cl => cl.EmployeeId == id)
+            .OrderByDescending(cl => cl.CreatedAt)
+            .Take(20)
+            .ToListAsync();
+
+        var idStr = id.ToString();
+        var auditLogs = await db.AuditLogs.AsNoTracking()
+            .Where(a => (a.EntityName == "Employee" && a.EntityId == idStr)
+                || (e.Code != "" && a.Summary.Contains(e.Code))
+                || (e.FullName != "" && a.Summary.Contains(e.FullName)))
+            .OrderByDescending(a => a.CreatedAt)
+            .Take(50)
+            .ToListAsync();
+
         return Ok(new
         {
             e.Id, e.Code, e.FullName, e.Position, deptId = e.DepartmentId, dept = e.Department?.Name, e.Phone, e.Email, e.JoinDate, e.BaseSalary,
@@ -264,9 +320,80 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
             status = (int)e.Status, statusText = Ui.Emp(e.Status).t, statusCss = Ui.Emp(e.Status).css,
             leaves = e.Leaves.OrderByDescending(l => l.FromDate).Select(l => new
             {
-                l.Id, type = Ui.Leave(l.Type), session = (int)l.Session, sessionText = Ui.LeaveSessionName(l.Session),
+                l.Id, type = Ui.Leave(l.Type), typeCode = (int)l.Type, session = (int)l.Session, sessionText = Ui.LeaveSessionName(l.Session),
                 l.FromDate, l.ToDate, days = l.EffectiveDays > 0 ? l.EffectiveDays : l.Days, l.Reason,
+                l.ApproverL1, l.ApproverL2, l.RejectReason,
                 statusCode = (int)l.Status, status = Ui.LeaveSt(l.Status).t, statusCss = Ui.LeaveSt(l.Status).css
+            }),
+            attendances = attendances.Select(a => new
+            {
+                a.Id, workDate = a.WorkDate.ToString("yyyy-MM-dd"),
+                checkIn = a.CheckIn, checkOut = a.CheckOut, status = (int)a.Status,
+                statusText = a.Status switch { AttendanceStatus.Present => "Đúng giờ", AttendanceStatus.Late => "Đi muộn", AttendanceStatus.Absent => "Vắng mặt", _ => "Nghỉ phép" },
+                statusCss = a.Status switch { AttendanceStatus.Present => "success", AttendanceStatus.Late => "warning", AttendanceStatus.Absent => "danger", _ => "info" },
+                workHours = a.WorkHours, a.ShiftId, a.LateMinutes, a.EarlyMinutes, a.Note
+            }),
+            shiftSchedules = shiftSchedules.Select(s => new
+            {
+                s.Id, workDate = s.WorkDate.ToString("yyyy-MM-dd"), s.ShiftId,
+                shiftCode = s.Shift?.Code, shiftName = s.Shift?.Name,
+                shiftTime = s.Shift != null ? $"{s.Shift.StartTime}–{s.Shift.EndTime}" : "—",
+                s.IsDayOff, s.Note
+            }),
+            overtimes = overtimes.Select(o => new
+            {
+                o.Id, workDate = o.WorkDate.ToString("yyyy-MM-dd"), o.Hours, otType = (int)o.OtType,
+                otTypeName = Ui.OtTypeName(o.OtType), o.Multiplier, o.Reason,
+                estPay = Math.Round((e.BaseSalary / 208m) * o.Hours * o.Multiplier, 0),
+                o.ApproverL1, o.ApproverL2, o.RejectReason,
+                status = (int)o.Status, statusText = Ui.OtSt(o.Status).t, statusCss = Ui.OtSt(o.Status).css
+            }),
+            payrollLines = payrollLines.Select(l => new
+            {
+                l.Id, l.RunId, period = l.Run?.Period ?? "—", closed = l.Run?.Closed ?? false,
+                l.PaidDays, l.StandardDays, l.BaseSalary, l.OvertimeHours, l.OvertimePay, l.CommissionAmount,
+                allowances = l.MealAllowance + l.TaxableAllowances,
+                grossPay = l.GrossPay > 0 ? l.GrossPay : l.BaseSalary + l.Allowance,
+                totalEmpIns = l.BhxhEmp + l.BhytEmp + l.BhtnEmp,
+                l.PitTax, l.Deduction, net = l.Net,
+                totalErIns = l.BhxhEr + l.BhytEr + l.BhtnEr + l.TradeUnionEr,
+                totalEmployerCost = l.TotalEmployerCost > 0 ? l.TotalEmployerCost : (l.GrossPay > 0 ? l.GrossPay : l.BaseSalary + l.Allowance)
+            }),
+            commissions = commissions.Select(c => new
+            {
+                c.Id, c.Period, mode = (int)c.Mode, modeName = c.Mode == CommissionMode.Sales ? "Sales / TMĐT" : "KTV Xưởng",
+                c.NetRevenue, c.AttainmentPct, c.AppliedRatePct, c.StandardBillableHours, c.QualityMultiplier,
+                c.CalculatedAmount, c.AdjustmentAmount, c.FinalAmount, c.Note,
+                status = (int)c.Status, statusText = Ui.CommSt(c.Status).t, statusCss = Ui.CommSt(c.Status).css
+            }),
+            reviews = reviews.Select(r => new
+            {
+                r.Id, r.CycleId, cycleCode = r.Cycle?.Code, cycleName = r.Cycle?.Name,
+                r.ReviewerName, r.ObjectiveTitle, r.KeyResultsText, r.WeightPct,
+                r.SelfScore, r.ManagerScore, r.FinalScore, r.RatingGrade,
+                status = (int)r.Status, statusText = Ui.PerfRevSt(r.Status).t, statusCss = Ui.PerfRevSt(r.Status).css,
+                r.Feedback, r.UpdatedAt
+            }),
+            checklists = checklists.Select(cl =>
+            {
+                int done = cl.Items.Count(i => i.IsCompleted);
+                int total = cl.Items.Count;
+                return new
+                {
+                    cl.Id, flowType = (int)cl.FlowType, flowTypeName = cl.FlowType == ChecklistFlowType.Onboarding ? "Onboarding" : "Offboarding",
+                    cl.Title, targetDate = cl.TargetDate.ToString("yyyy-MM-dd"),
+                    status = (int)cl.Status, statusText = Ui.CheckSt(cl.Status).t, statusCss = Ui.CheckSt(cl.Status).css,
+                    cl.Notes, cl.CompletedAt, doneCount = done, totalCount = total,
+                    progressPct = total > 0 ? Math.Round(done * 100.0 / total, 0) : 0,
+                    items = cl.Items.OrderBy(i => i.SortOrder).Select(i => new
+                    {
+                        i.Id, i.Category, i.Title, i.AssigneeRole, i.IsCompleted, i.CompletedBy, i.CompletedAt
+                    }).ToList()
+                };
+            }),
+            auditLogs = auditLogs.Select(a => new
+            {
+                a.Id, a.Actor, a.Action, a.EntityName, a.EntityId, a.Summary, a.CreatedAt
             })
         });
     }
@@ -632,29 +759,57 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     {
         var p = await svc.GetPayrollAsync(id);
         if (p == null) return NotFound(new { error = "Không tìm thấy bảng lương." });
+        var empIds = p.Lines.Select(l => l.EmployeeId).Distinct().ToList();
+        var empMap = await db.Employees.AsNoTracking()
+            .Include(e => e.Department)
+            .Where(e => empIds.Contains(e.Id))
+            .ToDictionaryAsync(e => e.Id);
+        var idStr = id.ToString();
+        var auditLogs = await db.AuditLogs.AsNoTracking()
+            .Where(a => (a.EntityName == "PayrollRun" && a.EntityId == idStr) || a.Summary.Contains(p.Period))
+            .OrderByDescending(a => a.CreatedAt)
+            .Take(50)
+            .ToListAsync();
+
         return Ok(new
         {
-            p.Id, p.Period, p.Closed, p.ClosedAt, p.ReopenReason, p.CreatedAt,
+            p.Id, p.Period, p.Closed, p.ClosedAt, p.ReopenReason, p.ReopenedAt, p.CreatedAt,
             totalGross = p.TotalGross > 0 ? p.TotalGross : p.Lines.Sum(l => l.BaseSalary + l.Allowance),
             totalEmployerCost = p.TotalEmployerCost > 0 ? p.TotalEmployerCost : p.Lines.Sum(l => l.TotalEmployerCost > 0 ? l.TotalEmployerCost : l.BaseSalary + l.Allowance),
             total = p.Total,
-            lines = p.Lines.OrderBy(l => l.EmployeeName).Select(l => new
+            lines = p.Lines.OrderBy(l => l.EmployeeName).Select(l =>
             {
-                l.EmployeeId, l.EmployeeName,
-                contractBaseSalary = l.ContractBaseSalary > 0 ? l.ContractBaseSalary : l.BaseSalary,
-                l.BaseSalary, l.Allowance, l.Deduction, net = l.Net,
-                l.StandardDays, l.PaidDays, l.UnpaidDays,
-                l.OvertimeHours, l.OvertimePay, l.ExemptOtAmount, l.CommissionAmount,
-                l.MealAllowance, l.TaxableAllowances, l.ExemptAllowances,
-                grossPay = l.GrossPay > 0 ? l.GrossPay : l.BaseSalary + l.Allowance,
-                l.InsEligible, l.BhxhBhytBase, l.BhtnBase,
-                l.BhxhEmp, l.BhytEmp, l.BhtnEmp,
-                totalEmpIns = l.BhxhEmp + l.BhytEmp + l.BhtnEmp,
-                l.DependentsCount, l.WageRegion,
-                l.PersonalDeduction, l.DependentDeduction, l.TaxableIncome, l.AssessableIncome, l.PitTax,
-                l.BhxhEr, l.BhytEr, l.BhtnEr, l.TradeUnionEr,
-                totalErIns = l.BhxhEr + l.BhytEr + l.BhtnEr + l.TradeUnionEr,
-                totalEmployerCost = l.TotalEmployerCost > 0 ? l.TotalEmployerCost : (l.GrossPay > 0 ? l.GrossPay : l.BaseSalary + l.Allowance)
+                empMap.TryGetValue(l.EmployeeId, out var emp);
+                return new
+                {
+                    l.Id,
+                    l.EmployeeId,
+                    employeeCode = emp?.Code ?? $"NV{l.EmployeeId:D4}",
+                    deptName = emp?.Department?.Name ?? "—",
+                    taxCode = emp?.TaxCode ?? "—",
+                    socialInsNo = emp?.SocialInsNo ?? "—",
+                    bankName = emp?.BankName ?? "—",
+                    bankAccountNo = emp?.BankAccountNo ?? "—",
+                    l.EmployeeName,
+                    contractBaseSalary = l.ContractBaseSalary > 0 ? l.ContractBaseSalary : l.BaseSalary,
+                    l.BaseSalary, l.Allowance, l.Deduction, net = l.Net,
+                    l.StandardDays, l.PaidDays, l.UnpaidDays,
+                    l.OvertimeHours, l.OvertimePay, l.ExemptOtAmount, l.CommissionAmount,
+                    l.MealAllowance, l.TaxableAllowances, l.ExemptAllowances,
+                    grossPay = l.GrossPay > 0 ? l.GrossPay : l.BaseSalary + l.Allowance,
+                    l.InsEligible, l.BhxhBhytBase, l.BhtnBase,
+                    l.BhxhEmp, l.BhytEmp, l.BhtnEmp,
+                    totalEmpIns = l.BhxhEmp + l.BhytEmp + l.BhtnEmp,
+                    l.DependentsCount, l.WageRegion,
+                    l.PersonalDeduction, l.DependentDeduction, l.TaxableIncome, l.AssessableIncome, l.PitTax,
+                    l.BhxhEr, l.BhytEr, l.BhtnEr, l.TradeUnionEr,
+                    totalErIns = l.BhxhEr + l.BhytEr + l.BhtnEr + l.TradeUnionEr,
+                    totalEmployerCost = l.TotalEmployerCost > 0 ? l.TotalEmployerCost : (l.GrossPay > 0 ? l.GrossPay : l.BaseSalary + l.Allowance)
+                };
+            }),
+            auditLogs = auditLogs.Select(a => new
+            {
+                a.Id, a.Actor, a.Action, a.EntityName, a.EntityId, a.Summary, a.CreatedAt
             })
         });
     }
@@ -665,6 +820,14 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
         var (ok, msg, id) = await svc.RunPayrollAsync(r.Period ?? VnTime.CurrentPeriod);
         if (ok) await cache.RemoveByPrefixAsync("hr:");
         return ok ? Ok(new { id, msg }) : BadRequest(new { error = msg });
+    }
+
+    [HttpPost("payrolls/{id:int}/recalculate")]
+    public async Task<IActionResult> RecalculatePayroll(int id)
+    {
+        var (ok, msg, runId) = await svc.RecalculatePayrollAsync(id);
+        if (ok) await cache.RemoveByPrefixAsync("hr:");
+        return ok ? Ok(new { ok, id = runId, msg }) : BadRequest(new { error = msg });
     }
 
     [HttpPost("payrolls/{id:int}/close")]

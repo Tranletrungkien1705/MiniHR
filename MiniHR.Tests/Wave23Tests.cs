@@ -221,6 +221,34 @@ public class Wave23Tests
             var payslipPdf = Assert.IsType<FileContentResult>(await ctrl.ExportEmployeePayslip(emp.Id, summary.Period));
             Assert.Equal("application/pdf", payslipPdf.ContentType);
             Assert.Equal("%PDF-", Encoding.ASCII.GetString(payslipPdf.FileContents, 0, 5));
+
+            var profilePdf = Assert.IsType<FileContentResult>(await ctrl.ExportEmployeeProfile(emp.Id));
+            Assert.Equal("application/pdf", profilePdf.ContentType);
+            Assert.Equal("%PDF-", Encoding.ASCII.GetString(profilePdf.FileContents, 0, 5));
+        }
+    }
+
+    [Fact]
+    public async Task PayrollRecalculate_UpdatesOpenRun_BlocksClosedRun_AndLogsAudit()
+    {
+        var (db, svc, _, conn) = await NewSeededAsync();
+        using (conn)
+        await using (db)
+        {
+            var (okRun, _, runId) = await svc.RunPayrollAsync("2027-03");
+            Assert.True(okRun);
+            Assert.True(runId > 0);
+
+            var (okRecalc, msgRecalc, _) = await svc.RecalculatePayrollAsync(runId);
+            Assert.True(okRecalc, msgRecalc);
+
+            await svc.ClosePayrollAsync(runId);
+            var closedRes = await svc.RecalculatePayrollAsync(runId);
+            Assert.False(closedRes.ok);
+
+            var audits = await svc.AuditLogsAsync(50);
+            Assert.Contains(audits, a => a.Action == "RecalculatePayroll" && a.EntityId == runId.ToString());
+            Assert.Contains(audits, a => a.Action == "ClosePayroll" && a.EntityId == runId.ToString());
         }
     }
 }

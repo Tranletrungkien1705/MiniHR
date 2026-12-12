@@ -90,6 +90,7 @@ export const api = {
   payrolls: (params) => req(`/payrolls${qs(params)}`),
   payroll: (id) => req(`/payrolls/${id}`),
   runPayroll: (period) => req('/payrolls', { method: 'POST', body: { period } }),
+  recalculatePayroll: (id) => req(`/payrolls/${id}/recalculate`, { method: 'POST' }),
   closePayroll: (id) => req(`/payrolls/${id}/close`, { method: 'POST' }),
   reopenPayroll: (id, reason) => req(`/payrolls/${id}/reopen`, { method: 'POST', body: { reason } }),
   simulatePayroll: (b) => req('/payroll-simulate', { method: 'POST', body: b }),
@@ -135,6 +136,7 @@ export const api = {
   exportPayrollUrl: (id) => `${base}/payrolls/${id}/export`,
   exportExcelUrl: () => `${base}/export/hr.xlsx`,
   exportPdfUrl: () => `${base}/export/hr.pdf`,
+  exportEmployeeProfileUrl: (id) => `${base}/export/employees/${id}/profile.pdf`,
   exportPayslipUrl: (id, period) => `${base}/export/employees/${id}/payslip.pdf${qs({ period })}`,
   exportOfferUrl: (candidateId) => `${base}/export/candidates/${candidateId}/offer.pdf`,
   exportPayrollCostExcelUrl: (period) => `${base}/export/payroll-cost.xlsx${qs({ period })}`,
@@ -143,7 +145,7 @@ export const api = {
   exportBhxhPitPdfUrl: (period) => `${base}/export/bhxh-pit.pdf${qs({ period })}`
 }
 
-export async function downloadExport(url, fallbackName, opts = {}) {
+export async function fetchExportBlob(url, opts = {}) {
   const headers = opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}
   const res = await fetch(url, {
     method: opts.method || 'GET',
@@ -152,7 +154,11 @@ export async function downloadExport(url, fallbackName, opts = {}) {
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
   })
   if (!res.ok) throw new Error(`Xuất tệp thất bại (HTTP ${res.status})`)
-  const blob = await res.blob()
+  return await res.blob()
+}
+
+export async function downloadExport(url, fallbackName, opts = {}) {
+  const blob = await fetchExportBlob(url, opts)
   const blobUrl = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = blobUrl

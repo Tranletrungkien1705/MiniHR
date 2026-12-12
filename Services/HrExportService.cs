@@ -14,6 +14,7 @@ public interface IHrExportService
 {
     Task<byte[]> ExportExcelAsync();
     Task<byte[]> ExportSummaryPdfAsync();
+    Task<byte[]?> ExportEmployeeProfilePdfAsync(int employeeId);
     Task<byte[]?> ExportEmployeePayslipPdfAsync(int employeeId, string? period = null);
     Task<byte[]> ExportPayrollCostExcelAsync(string? period = null);
     Task<byte[]> ExportPayrollCostPdfAsync(string? period = null);
@@ -364,6 +365,106 @@ public sealed class HrExportService(AppDbContext db, ITenantContext tenant, IHrS
                 [false, false, true, true, true, true, true]);
         }
 
+        return pdf.Finish();
+    }
+
+    public async Task<byte[]?> ExportEmployeeProfilePdfAsync(int employeeId)
+    {
+        var emp = await db.Employees.AsNoTracking()
+            .Include(e => e.Department)
+            .Include(e => e.Leaves)
+            .FirstOrDefaultAsync(e => e.Id == employeeId);
+        if (emp == null) return null;
+
+        var org = await db.Orgs.AsNoTracking().FirstOrDefaultAsync(o => o.Id == tenant.OrgId);
+        var payslips = await db.PayrollLines.AsNoTracking()
+            .Include(l => l.Run)
+            .Where(l => l.EmployeeId == employeeId)
+            .OrderByDescending(l => l.Run.Period)
+            .Take(6)
+            .ToListAsync();
+        var reviews = await db.PerformanceReviews.AsNoTracking()
+            .Include(r => r.Cycle)
+            .Where(r => r.EmployeeId == employeeId)
+            .OrderByDescending(r => r.UpdatedAt)
+            .Take(4)
+            .ToListAsync();
+        var curPeriod = VnTime.CurrentPeriod;
+        var attCount = 0;
+        var lateCount = 0;
+        if (DateTime.TryParseExact(curPeriod + "-01", "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var mStart))
+        {
+            var atts = await db.Attendances.AsNoTracking()
+                .Where(a => a.EmployeeId == employeeId && a.WorkDate >= mStart && a.WorkDate < mStart.AddMonths(1))
+                .ToListAsync();
+            attCount = atts.Count(a => a.Status is AttendanceStatus.Present or AttendanceStatus.Late);
+            lateCount = atts.Count(a => a.Status == AttendanceStatus.Late);
+        }
+
+        var orgName = org?.Name ?? "MiniHR";
+        var nowVn = VnTime.Now;
+        var totalAllow = emp.MealAllowance + emp.TransportAllowance + emp.PhoneAllowance + emp.ResponsibilityAllowance;
+        var grossEst = emp.BaseSalary + totalAllow;
+        var insSalary = emp.InsuranceSalary > 0 ? emp.InsuranceSalary : emp.BaseSalary;
+
+        using var pdf = new MiniHrPdfWriter(
+            orgName.ToUpperInvariant(),
+            "HỒ SƠ NHÂN SỰ 360° (A4)",
+            $"Lý lịch nhân sự, chính sách lương, BHXH/MST & lịch sử công tác",
+            [
+                $"Mã NV: {emp.Code}",
+                $"Trạng thái: {Ui.Emp(emp.Status).t}",
+                $"Ngày in: {nowVn:dd/MM/yyyy HH:mm}"
+            ],
+            $"Hồ sơ Nhân sự 360° · {orgName} · {emp.Code}");
+
+        pdf.AddKpiRow([
+            ("Lương gộp ước tính", $"{grossEst:N0} đ", $"Lương CB: {emp.BaseSalary:N0} đ"),
+            ("Lương đóng BHXH", $"{insSalary:N0} đ", $"Vùng {emp.WageRegion} · {emp.DependentsCount} NPT"),
+            ("Chấm công tháng", $"{attCount} ngày", $"Đi muộn: {lateCount} lượt"),
+            ("Phép năm còn lại", $"{emp.LeaveBalanceDays:0.#} ngày", $"Định mức: {emp.AnnualLeaveDays} ngày/năm")
+        ]);
+
+        pdf.AddSectionHeading("I. Thông tin Hành chính, Thuế TNCN & BHXH");
+        pdf.AddSummaryBox(
+            $"Họ và tên: {emp.FullName}   |   Chức vụ: {emp.Position ?? "—"}   |   Phòng ban: {emp.Department?.Name ?? "—"}",
+            $"Ngày vào làm: {emp.JoinDate:dd/MM/yyyy}   |   SĐT: {emp.Phone ?? "—"}   |   Email: {emp.Email ?? "—"}",
+            $"Mã số thuế (MST): {emp.TaxCode ?? "Chưa cập nhật"}   |   Số sổ BHXH: {emp.SocialInsNo ?? "Chưa cập nhật"}",
+            $"Ngân hàng: {emp.BankName ?? "—"}   |   Số tài khoản: {emp.BankAccountNo ?? "—"}");
+
+        pdf.AddSectionHeading("II. Cơ cấu Lương & Phụ cấp");
+        var salRows = new List<IReadOnlyList<string>>
+        {
+            new[] { "Lương cơ bản hợp đồng", $"{emp.BaseSalary:N0} đ", "Lương đóng BHXH/BHYT/BHTN", $"{insSalary:N0} đ" },
+            new[] { "Phụ cấp ăn ca (miễn thuế ≤730k)", $"{emp.MealAllowance:N0} đ", "Phụ cấp xăng xe", $"{emp.TransportAllowance:N0} đ" },
+            new[] { "Phụ cấp điện thoại", $"{emp.PhoneAllowance:N0} đ", "Phụ cấp trách nhiệm", $"{emp.ResponsibilityAllowance:N0} đ" }
+        };
+        pdf.AddTable(["Khoản mục", "Mức hưởng", "Khoản mục", "Mức hưởng"],
+            [2.0f, 1.3f, 2.0f, 1.3f], salRows, "Chưa có dữ liệu.", [false, true, false, true]);
+
+        pdf.AddSectionHeading($"III. Lịch sử Phiếu lương gần nhất ({payslips.Count} kỳ)");
+        var payRows = payslips.Select(l => (IReadOnlyList<string>)[
+            l.Run?.Period ?? "—",
+            $"{l.PaidDays:0.#}/{l.StandardDays:0.#}",
+            $"{(l.GrossPay > 0 ? l.GrossPay : l.BaseSalary + l.Allowance):N0} đ",
+            $"{(l.BhxhEmp + l.BhytEmp + l.BhtnEmp):N0} đ",
+            $"{l.PitTax:N0} đ",
+            $"{l.Net:N0} đ"
+        ]).ToList();
+        pdf.AddTable(["Kỳ lương", "Công", "Tổng Gross", "BH NLĐ", "Thuế TNCN", "Thực nhận (Net)"],
+            [1.0f, 0.9f, 1.3f, 1.1f, 1.1f, 1.3f], payRows, "Chưa phát sinh kỳ bảng lương.", [false, true, true, true, true, true]);
+
+        if (reviews.Count > 0)
+        {
+            pdf.AddSectionHeading($"IV. Đánh giá Hiệu suất & OKR ({reviews.Count} kỳ)");
+            var revRows = reviews.Select(r => (IReadOnlyList<string>)[
+                r.Cycle?.Name ?? "—", r.ObjectiveTitle, $"{r.FinalScore:0.#}", r.RatingGrade, Ui.PerfRevSt(r.Status).t
+            ]).ToList();
+            pdf.AddTable(["Chu kỳ", "Mục tiêu OKR/KPI", "Điểm", "Hạng", "Trạng thái"],
+                [1.2f, 2.6f, 0.7f, 0.6f, 1.2f], revRows, "Chưa có đánh giá.", [false, false, true, false, false]);
+        }
+
+        pdf.AddSignatureRow("NGƯỜI LẬP HỒ SƠ", "Phòng Nhân sự (HR)", "TRƯỞNG BỘ PHẬN", emp.Department?.Name ?? "Quản lý trực tiếp", "NHÂN VIÊN XÁC NHẬN", emp.FullName);
         return pdf.Finish();
     }
 

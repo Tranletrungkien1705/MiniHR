@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Routes, Route, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
-import { api, downloadExport, exportCurrentTable, fmtMoney, fmtDate, EMPSTATUS, WAGEREGIONS, vnPeriodIso } from './api'
-import { Badge, CommandPalette, DataTablePager, DetailDrawer, EnterpriseDonutChart, Field, Flash, HorizontalBarChart, Icon, Modal } from './components/EnterprisePrimitives'
+import { Routes, Route, NavLink, Link, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
+import { api, downloadExport, exportCurrentTable, fetchExportBlob, fmtMoney, fmtDate, vnPeriodIso } from './api'
+import { Badge, CommandPalette, DataTablePager, EnterpriseDonutChart, Field, Flash, HorizontalBarChart, Icon } from './components/EnterprisePrimitives'
 import { Departments, OrgChartView, OrgsPage, StatutoryPoliciesPage } from './pages/OrgAndMasters'
 import { Attendance, LeaveDrawer, Leaves, Overtimes } from './pages/TimeAndLeave'
 import { Commissions, Payrolls } from './pages/PayrollAndCommissions'
+import { EmployeeDetailPage } from './pages/EmployeeDetailPage'
+import { PayrollDetailPage } from './pages/PayrollDetailPage'
 import { ReportsBI } from './pages/ReportsBI'
 import { ChecklistsPage, PerformanceOKR, RecruitmentATS } from './pages/RecruitmentAndPerformance'
 import {
@@ -16,6 +18,7 @@ import {
   VinaPageExportProvider,
   VinaLanguageSwitcher,
   VinaWorkflowMap,
+  openVinaPdfPreview,
   submitVinaConsent,
   useVinaPageExport,
   useVinaPageExportContext
@@ -224,7 +227,12 @@ function ShellLayout({ externalRefresh = 0 }) {
   }
 
   useEffect(() => { loadOrgs() }, [])
-  useEffect(() => { setMobileNavOpen(false) }, [loc.pathname])
+  useEffect(() => {
+    setMobileNavOpen(false)
+    try { window.getSelection()?.removeAllRanges() } catch {}
+    const t = setTimeout(() => { try { window.getSelection()?.removeAllRanges() } catch {} }, 80)
+    return () => clearTimeout(t)
+  }, [loc.pathname])
 
   useEffect(() => {
     const h = (e) => {
@@ -716,6 +724,7 @@ function Dashboard() {
 }
 
 function Employees() {
+  const navigate = useNavigate()
   const [rows, setRows] = useState([])
   const [q, setQ] = useState('')
   const [dept, setDept] = useState('')
@@ -723,8 +732,6 @@ function Employees() {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(15)
   const [totalCount, setTotalCount] = useState(0)
-  const [openId, setOpenId] = useState(null)
-  const [showNew, setShowNew] = useState(false)
   const [msg, setMsg] = useState(null)
 
   const load = (p = page, ps = pageSize) => {
@@ -754,35 +761,61 @@ function Employees() {
   }, [rows])
   useVinaPageExport(empExportConfig, [empExportConfig])
 
+  const previewPayslip = async (e) => {
+    try {
+      const blob = await fetchExportBlob(api.exportPayslipUrl(e.id))
+      openVinaPdfPreview(blob, `Phiếu lương — ${e.code} ${e.fullName}`, `PhieuLuong-${e.code}.pdf`)
+    } catch (ex) {
+      setMsg({ ok: false, text: ex.message })
+    }
+  }
+
   return (
     <>
       <div className="toolbar">
-        <div><h1>Hồ sơ Nhân viên</h1><div className="muted">Quản lý hồ sơ, người phụ thuộc, mức lương đóng BHXH 2024–2026, vùng lương và phụ cấp.</div></div>
+        <div><h1>Hồ sơ Nhân viên</h1><div className="muted">Quản lý hồ sơ 360°, MST, số sổ BHXH, người phụ thuộc, lương đóng BHXH 2024–2026 &amp; phụ cấp.</div></div>
         <div className="sp" />
         <select style={{ maxWidth: 170 }} value={dept} onChange={e => { setDept(e.target.value); setPage(1) }}><option value="">— Phòng ban —</option>{depts.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
         <input style={{ maxWidth: 210 }} placeholder="Tìm tên / mã / SĐT…" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && load(1, pageSize)} />
         <button type="button" className="btn ghost sm" onClick={() => load(1, pageSize)}>Tìm</button>
-        <button type="button" className="btn sm" onClick={() => setShowNew(true)}>+ Thêm NV</button>
+        <button type="button" className="btn sm" onClick={() => navigate('/employees/new')}>+ Thêm nhân sự</button>
       </div>
       <Flash msg={msg} onClose={() => setMsg(null)} />
       <div className="card" style={{ padding: 0 }}>
         <div className="table-wrap">
-          <table>
+          <table data-no-row-detail="true">
             <thead>
               <tr>
                 <th>Mã</th><th>Họ tên</th><th>Chức vụ</th><th>Phòng ban</th><th>Vùng / NPT</th>
-                <th className="right">Lương CB</th><th className="right">Lương BH</th><th>Trạng thái</th><th className="right">Phiếu lương</th>
+                <th className="right">Lương CB</th><th className="right">Lương BH</th><th>Trạng thái</th><th className="right">Thao tác</th>
               </tr>
             </thead>
             <tbody>
               {rows.map(e => (
-                <tr key={e.id} className="clickable" onClick={() => setOpenId(e.id)}>
-                  <td className="mono"><b>{e.code}</b></td><td><b>{e.fullName}</b></td><td>{e.position || '—'}</td><td>{e.dept || '—'}</td>
+                <tr
+                  key={e.id}
+                  className="clickable"
+                  onClick={() => navigate(`/employees/${e.id}`)}
+                  onDoubleClick={() => navigate(`/employees/${e.id}`)}
+                >
+                  <td className="mono" onClick={ev => ev.stopPropagation()}>
+                    <Link to={`/employees/${e.id}`} className="hr-link"><b>{e.code}</b></Link>
+                  </td>
+                  <td>
+                    <Link to={`/employees/${e.id}`} className="hr-link" onClick={ev => ev.stopPropagation()}><b>{e.fullName}</b></Link>
+                  </td>
+                  <td>{e.position || '—'}</td>
+                  <td>{e.dept || '—'}</td>
                   <td className="tnum">Vùng {e.wageRegion || 1} · {e.dependentsCount || 0} NPT</td>
                   <td className="right tnum">{fmtMoney(e.baseSalary)}</td>
                   <td className="right tnum muted">{fmtMoney(e.insuranceSalary)}</td>
                   <td><Badge text={e.statusText} css={e.statusCss} /></td>
-                  <td className="right" onClick={ev => ev.stopPropagation()}><a href={api.exportPayslipUrl(e.id)} target="_blank" rel="noreferrer" className="btn xs ghost">In / Tải PDF</a></td>
+                  <td className="right" onClick={ev => ev.stopPropagation()}>
+                    <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'nowrap' }}>
+                      <button type="button" className="btn xs ghost" onClick={() => navigate(`/employees/${e.id}`)}>Xem chi tiết</button>
+                      <button type="button" className="btn xs ghost" onClick={() => previewPayslip(e)}>Phiếu lương PDF</button>
+                    </div>
+                  </td>
                 </tr>
               ))}
               {rows.length === 0 && <tr><td colSpan={9} className="muted center" style={{ padding: 24 }}>Chưa có nhân viên phù hợp.</td></tr>}
@@ -792,187 +825,7 @@ function Employees() {
         <DataTablePager page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage}
           onPageSizeChange={ps => { setPageSize(ps); setPage(1) }} />
       </div>
-      <EmpDrawer id={openId} depts={depts} onClose={() => setOpenId(null)} onUpdated={(text) => { setMsg({ ok: true, text }); load(page, pageSize) }} />
-      {showNew && <EmpForm depts={depts} onClose={() => setShowNew(false)} onSaved={() => { setShowNew(false); setMsg({ ok: true, text: 'Đã thêm nhân viên mới.' }); load(1, pageSize) }} />}
     </>
-  )
-}
-
-function EmpDrawer({ id, depts, onClose, onUpdated }) {
-  const [e, setE] = useState(null)
-  const [edit, setEdit] = useState(null)
-  const [payslipPeriod, setPayslipPeriod] = useState(vnPeriodIso())
-  const [err, setErr] = useState('')
-  const load = () => {
-    if (!id) return
-    api.employee(id).then(r => {
-      const d = r.data
-      setE(d)
-      setEdit({
-        fullName: d.fullName, position: d.position || '', departmentId: d.deptId || '',
-        phone: d.phone || '', email: d.email || '', baseSalary: d.baseSalary,
-        insuranceSalary: d.insuranceSalary || d.baseSalary, wageRegion: d.wageRegion || 1,
-        dependentsCount: d.dependentsCount || 0, mealAllowance: d.mealAllowance || 0,
-        transportAllowance: d.transportAllowance || 0, phoneAllowance: d.phoneAllowance || 0,
-        responsibilityAllowance: d.responsibilityAllowance || 0,
-        bankName: d.bankName || '', bankAccountNo: d.bankAccountNo || '',
-        taxCode: d.taxCode || '', socialInsNo: d.socialInsNo || '',
-        annualLeaveDays: d.annualLeaveDays, status: d.status
-      })
-    }).catch(ex => setErr(ex.message))
-  }
-  useEffect(() => { setE(null); setErr(''); load() }, [id])
-
-  const save = async () => {
-    try {
-      await api.updateEmployee(id, {
-        ...edit,
-        departmentId: edit.departmentId ? Number(edit.departmentId) : 0,
-        baseSalary: Number(edit.baseSalary),
-        insuranceSalary: Number(edit.insuranceSalary),
-        wageRegion: Number(edit.wageRegion),
-        dependentsCount: Number(edit.dependentsCount),
-        mealAllowance: Number(edit.mealAllowance),
-        transportAllowance: Number(edit.transportAllowance),
-        phoneAllowance: Number(edit.phoneAllowance),
-        responsibilityAllowance: Number(edit.responsibilityAllowance),
-        annualLeaveDays: Number(edit.annualLeaveDays),
-        status: Number(edit.status)
-      })
-      load()
-      onUpdated('Đã cập nhật hồ sơ nhân viên.')
-    } catch (ex) { setErr(ex.message) }
-  }
-
-  const archiveEmp = async () => {
-    if (!window.confirm(`Lưu trữ / xóa nhân viên ${e.code} (${e.fullName})?`)) return
-    try {
-      const r = await api.deleteEmployee(id)
-      onClose()
-      onUpdated(r.data.msg)
-    } catch (ex) { setErr(ex.message) }
-  }
-
-  const quickCheckIn = async () => {
-    try { const r = await api.checkIn(id); onUpdated(r.data.msg) } catch (ex) { setErr(ex.message) }
-  }
-
-  return (
-    <DetailDrawer open={Boolean(id)} onClose={onClose}
-      badge={e && <span className="detail-code-pill">{e.code}</span>}
-      title={e ? e.fullName : 'Đang tải…'}
-      subtitle={e ? `${e.position || 'Nhân viên'} · ${e.dept || 'Chưa phân phòng ban'}` : ''}
-      footer={e && (
-        <>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <button type="button" className="btn ghost sm" onClick={quickCheckIn}>Chấm vào</button>
-            <input type="month" value={payslipPeriod} onChange={ev => setPayslipPeriod(ev.target.value)} style={{ width: 138, padding: '5px 8px' }} aria-label="Kỳ phiếu lương" />
-            <a href={api.exportPayslipUrl(e.id, payslipPeriod)} target="_blank" rel="noreferrer" className="btn ghost sm">Phiếu lương PDF</a>
-            <button type="button" className="btn danger sm" onClick={archiveEmp}>Lưu trữ / Xóa</button>
-          </div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="btn gray sm" onClick={onClose}>Đóng</button>
-            <button type="button" className="btn sm" onClick={save}>Lưu thay đổi</button>
-          </div>
-        </>
-      )}>
-      {err && <Flash msg={{ ok: false, text: err }} onClose={() => setErr('')} />}
-      {e && edit && (
-        <>
-          <div className="detail-section">
-            <div className="detail-section-head"><span>Thông tin hợp đồng &amp; Phép</span><Badge text={e.statusText} css={e.statusCss} /></div>
-            <div className="detail-kv-grid">
-              <div className="detail-kv"><div className="detail-kv-label">Ngày vào làm</div><div className="detail-kv-val">{fmtDate(e.joinDate)}</div></div>
-              <div className="detail-kv"><div className="detail-kv-label">Quỹ phép năm</div><div className="detail-kv-val tnum">{e.leaveBalanceDays ?? e.annualLeaveDays} ngày</div></div>
-              <div className="detail-kv"><div className="detail-kv-label">Lương cơ bản / BH</div><div className="detail-kv-val tnum">{fmtMoney(e.baseSalary)} / {fmtMoney(e.insuranceSalary)}</div></div>
-              <div className="detail-kv"><div className="detail-kv-label">Vùng / Người phụ thuộc</div><div className="detail-kv-val">Vùng {e.wageRegion} · {e.dependentsCount} NPT</div></div>
-            </div>
-          </div>
-
-          <div className="detail-section">
-            <div className="detail-section-head">Cập nhật hồ sơ, Bảo hiểm &amp; Phụ cấp</div>
-            <div style={{ padding: 14 }} className="form-grid">
-              <Field label="Họ tên"><input value={edit.fullName} onChange={ev => setEdit({ ...edit, fullName: ev.target.value })} /></Field>
-              <Field label="Chức vụ"><input value={edit.position} onChange={ev => setEdit({ ...edit, position: ev.target.value })} /></Field>
-              <Field label="Phòng ban"><select value={edit.departmentId} onChange={ev => setEdit({ ...edit, departmentId: ev.target.value })}><option value="">—</option>{depts.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
-              <Field label="Trạng thái"><select value={edit.status} onChange={ev => setEdit({ ...edit, status: ev.target.value })}>{EMPSTATUS.map((s, i) => <option key={i} value={i}>{s}</option>)}</select></Field>
-              <Field label="Lương cơ bản"><input type="number" value={edit.baseSalary} onChange={ev => setEdit({ ...edit, baseSalary: ev.target.value })} /></Field>
-              <Field label="Lương đóng BHXH"><input type="number" value={edit.insuranceSalary} onChange={ev => setEdit({ ...edit, insuranceSalary: ev.target.value })} /></Field>
-              <Field label="Vùng lương (BHTN)"><select value={edit.wageRegion} onChange={ev => setEdit({ ...edit, wageRegion: ev.target.value })}>{WAGEREGIONS.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}</select></Field>
-              <Field label="Người phụ thuộc"><input type="number" min="0" value={edit.dependentsCount} onChange={ev => setEdit({ ...edit, dependentsCount: ev.target.value })} /></Field>
-              <Field label="Phụ cấp ăn ca (miễn thuế ≤730k)"><input type="number" value={edit.mealAllowance} onChange={ev => setEdit({ ...edit, mealAllowance: ev.target.value })} /></Field>
-              <Field label="Phụ cấp xăng xe"><input type="number" value={edit.transportAllowance} onChange={ev => setEdit({ ...edit, transportAllowance: ev.target.value })} /></Field>
-              <Field label="Phụ cấp điện thoại"><input type="number" value={edit.phoneAllowance} onChange={ev => setEdit({ ...edit, phoneAllowance: ev.target.value })} /></Field>
-              <Field label="Phụ cấp trách nhiệm"><input type="number" value={edit.responsibilityAllowance} onChange={ev => setEdit({ ...edit, responsibilityAllowance: ev.target.value })} /></Field>
-              <Field label="SĐT"><input value={edit.phone} onChange={ev => setEdit({ ...edit, phone: ev.target.value })} /></Field>
-              <Field label="Email"><input value={edit.email} onChange={ev => setEdit({ ...edit, email: ev.target.value })} /></Field>
-              <Field label="Ngân hàng"><input value={edit.bankName} onChange={ev => setEdit({ ...edit, bankName: ev.target.value })} /></Field>
-              <Field label="Số tài khoản"><input value={edit.bankAccountNo} onChange={ev => setEdit({ ...edit, bankAccountNo: ev.target.value })} /></Field>
-            </div>
-          </div>
-
-          <div className="detail-section">
-            <div className="detail-section-head">Lịch sử nghỉ phép ({e.leaves.length})</div>
-            <div className="table-wrap" style={{ border: 'none' }}>
-              <table><tbody>
-                {e.leaves.map(l => <tr key={l.id}><td><b>{l.type}</b><div className="muted">{l.reason || ''}</div></td><td>{fmtDate(l.fromDate)}–{fmtDate(l.toDate)}</td><td className="right">{l.days}d</td><td className="right"><Badge text={l.status} css={l.statusCss} /></td></tr>)}
-                {e.leaves.length === 0 && <tr><td className="muted center" style={{ padding: 14 }}>Chưa có lịch sử nghỉ phép.</td></tr>}
-              </tbody></table>
-            </div>
-          </div>
-        </>
-      )}
-    </DetailDrawer>
-  )
-}
-
-function EmpForm({ depts, onClose, onSaved }) {
-  const [f, setF] = useState({
-    fullName: '', code: '', position: '', departmentId: '', phone: '', email: '',
-    baseSalary: 15000000, insuranceSalary: 15000000, wageRegion: 1, dependentsCount: 0,
-    mealAllowance: 730000, transportAllowance: 500000, phoneAllowance: 0, responsibilityAllowance: 0,
-    annualLeaveDays: 12
-  })
-  const [err, setErr] = useState('')
-  const up = (k, v) => setF({ ...f, [k]: v })
-  const save = async () => {
-    try {
-      if (!f.fullName.trim()) { setErr('Cần nhập họ tên nhân viên.'); return }
-      await api.createEmployee({
-        ...f,
-        departmentId: f.departmentId ? Number(f.departmentId) : null,
-        baseSalary: Number(f.baseSalary),
-        insuranceSalary: Number(f.insuranceSalary || f.baseSalary),
-        wageRegion: Number(f.wageRegion),
-        dependentsCount: Number(f.dependentsCount || 0),
-        mealAllowance: Number(f.mealAllowance || 0),
-        transportAllowance: Number(f.transportAllowance || 0),
-        phoneAllowance: Number(f.phoneAllowance || 0),
-        responsibilityAllowance: Number(f.responsibilityAllowance || 0),
-        annualLeaveDays: Number(f.annualLeaveDays)
-      })
-      onSaved()
-    } catch (e) { setErr(e.message) }
-  }
-  return (
-    <Modal wide title="Thêm nhân viên mới" onClose={onClose} footer={<><button type="button" className="btn gray sm" onClick={onClose}>Hủy</button><button type="button" className="btn sm" onClick={save}>Lưu nhân viên</button></>}>
-      {err && <Flash msg={{ ok: false, text: err }} />}
-      <div className="form-grid">
-        <Field label="Họ tên *"><input value={f.fullName} onChange={e => up('fullName', e.target.value)} placeholder="VD: Nguyễn Minh Anh" /></Field>
-        <Field label="Mã NV"><input value={f.code} onChange={e => up('code', e.target.value)} placeholder="Tự sinh nếu trống" /></Field>
-        <Field label="Chức vụ"><input value={f.position} onChange={e => up('position', e.target.value)} /></Field>
-        <Field label="Phòng ban"><select value={f.departmentId} onChange={e => up('departmentId', e.target.value)}><option value="">—</option>{depts.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
-        <Field label="Lương cơ bản"><input type="number" value={f.baseSalary} onChange={e => up('baseSalary', e.target.value)} /></Field>
-        <Field label="Lương đóng BHXH"><input type="number" value={f.insuranceSalary} onChange={e => up('insuranceSalary', e.target.value)} /></Field>
-        <Field label="Vùng lương"><select value={f.wageRegion} onChange={e => up('wageRegion', e.target.value)}>{WAGEREGIONS.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}</select></Field>
-        <Field label="Người phụ thuộc"><input type="number" min="0" value={f.dependentsCount} onChange={e => up('dependentsCount', e.target.value)} /></Field>
-        <Field label="Phụ cấp ăn ca"><input type="number" value={f.mealAllowance} onChange={e => up('mealAllowance', e.target.value)} /></Field>
-        <Field label="Phụ cấp xăng xe"><input type="number" value={f.transportAllowance} onChange={e => up('transportAllowance', e.target.value)} /></Field>
-        <Field label="Phép năm"><input type="number" value={f.annualLeaveDays} onChange={e => up('annualLeaveDays', e.target.value)} /></Field>
-        <Field label="SĐT"><input value={f.phone} onChange={e => up('phone', e.target.value)} /></Field>
-        <Field label="Email"><input value={f.email} onChange={e => up('email', e.target.value)} /></Field>
-      </div>
-    </Modal>
   )
 }
 
@@ -996,6 +849,8 @@ export default function App() {
           <Route path="checklists" element={<ChecklistsPage />} />
           <Route path="performance" element={<PerformanceOKR />} />
           <Route path="employees" element={<Employees />} />
+          <Route path="employees/new" element={<EmployeeDetailPage />} />
+          <Route path="employees/:id" element={<EmployeeDetailPage />} />
           <Route path="departments" element={<Departments />} />
           <Route path="org-chart" element={<OrgChartView />} />
           <Route path="orgs" element={<OrgsRouteWrapper />} />
@@ -1004,6 +859,7 @@ export default function App() {
           <Route path="leaves" element={<Leaves />} />
           <Route path="overtimes" element={<Overtimes />} />
           <Route path="payrolls" element={<Payrolls />} />
+          <Route path="payrolls/:id" element={<PayrollDetailPage />} />
           <Route path="commissions" element={<Commissions />} />
         </Route>
       </Routes>
