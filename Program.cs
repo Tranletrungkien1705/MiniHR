@@ -144,6 +144,7 @@ else
 app.UseFleetObs();
 FleetObs.ReportLicense(ssoAuthority, "minihr");
 app.UseCors();
+app.UseVinaSsoSilentRefresh();
 app.UseAuthentication();
 
 app.Use(async (ctx, next) =>
@@ -194,16 +195,16 @@ app.MapGet("/api/headcount", async (IHrService svc) => Results.Ok(new { headcoun
 
 app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
 {
-    if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cần Name." });
+    if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cáº§n Name." });
     var org = new Org { Name = dto.Name.Trim(), ApiKey = "hr_" + Guid.NewGuid().ToString("N"), CreatedAt = VnTime.Now };
     db.Orgs.Add(org); await db.SaveChangesAsync();
     return Results.Ok(new { orgId = org.Id, apiKey = org.ApiKey });
 });
 
-// Import phòng ban thật (dedupe theo Code)
+// Import phĂ²ng ban tháº­t (dedupe theo Code)
 app.MapPost("/api/import/departments", async (List<ImportDeptDto> rows, AppDbContext db, ITenantContext tc) =>
 {
-    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "Không có dữ liệu." });
+    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "KhĂ´ng cĂ³ dá»¯ liá»‡u." });
     int added = 0, skipped = 0;
     var orgId = tc.OrgId;
     var existCodes = db.Departments.Where(d => d.OrgId == orgId).Select(d => d.Code).ToHashSet();
@@ -219,10 +220,10 @@ app.MapPost("/api/import/departments", async (List<ImportDeptDto> rows, AppDbCon
     return Results.Ok(new { added, skipped, total = added + skipped });
 });
 
-// Import nhân viên thật (dedupe theo Code)
+// Import nhĂ¢n viĂªn tháº­t (dedupe theo Code)
 app.MapPost("/api/import/employees", async (List<ImportEmpDto> rows, AppDbContext db, ITenantContext tc) =>
 {
-    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "Không có dữ liệu." });
+    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "KhĂ´ng cĂ³ dá»¯ liá»‡u." });
     int added = 0, skipped = 0;
     var orgId = tc.OrgId;
     var existCodes = db.Employees.Where(e => e.OrgId == orgId).Select(e => e.Code).ToHashSet();
