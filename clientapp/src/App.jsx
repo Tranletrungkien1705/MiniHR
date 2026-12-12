@@ -140,13 +140,37 @@ function ShellLayout({ externalRefresh = 0 }) {
     } catch { /* ignore */ }
   }, [ssoError])
 
+  const ssoRetrying = Boolean(
+    ssoError &&
+      (() => {
+        try {
+          return sessionStorage.getItem('vc_sso_retried') !== '1'
+        } catch {
+          return false
+        }
+      })()
+  )
+
   useEffect(() => {
-    if (loggingOut.current) return
-    if (session.checked && !session.authenticated && !ssoError) {
-      const base = session?.ssoLoginUrl || '/api/auth/sso/login'
-      window.location.assign(`${base}?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`)
+    if (session.authenticated) {
+      try { sessionStorage.removeItem('vc_sso_retried') } catch {}
+      return
     }
-  }, [session.checked, session.authenticated, session.ssoLoginUrl, ssoError])
+    if (loggingOut.current || !session.checked) return
+    if (!ssoError) {
+      startSsoLogin()
+      return
+    }
+    try {
+      if (sessionStorage.getItem('vc_sso_retried') !== '1') {
+        const t = setTimeout(() => {
+          try { sessionStorage.setItem('vc_sso_retried', '1') } catch {}
+          startSsoLogin()
+        }, 1200)
+        return () => clearTimeout(t)
+      }
+    } catch {}
+  }, [session.checked, session.authenticated, ssoError, startSsoLogin])
 
   const handleLogout = async () => {
     loggingOut.current = true
@@ -214,7 +238,7 @@ function ShellLayout({ externalRefresh = 0 }) {
   const isGroupOpen = (id) => navFilter.trim() !== '' || Boolean(openGroups[id])
   const toggleGroup = (id) => setOpenGroups(prev => ({ ...prev, [id]: !prev[id] }))
 
-  if (!session.checked || (!session.authenticated && !ssoError)) {
+  if (!session.checked || (!session.authenticated && (!ssoError || ssoRetrying))) {
     return (
       <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', color: '#e2e8f0', padding: 24, textAlign: 'center', fontSize: 15, fontWeight: 600 }}>
         Đang đồng bộ phiên đăng nhập tập trung MiniSSO...
@@ -228,10 +252,7 @@ function ShellLayout({ externalRefresh = 0 }) {
         <div style={{ background: '#fff', borderRadius: 14, padding: '28px 26px', width: 'min(420px, 100%)', textAlign: 'center', boxShadow: '0 20px 44px -12px rgba(0,0,0,0.5)' }}>
           <h2 style={{ margin: '0 0 8px' }}>MiniHR</h2>
           <p className="muted" style={{ margin: '0 0 16px' }}>Phiên đăng nhập MiniSSO chưa hợp lệ ({ssoError}). Vui lòng đăng nhập lại.</p>
-          <button type="button" className="btn" style={{ width: '100%' }} onClick={startSsoLogin}>Đăng nhập tập trung qua MiniSSO</button>
-          <div style={{ marginTop: 12 }}>
-            <a href={session.ssoRegisterUrl || '#'}>Đăng ký tài khoản mới</a>
-          </div>
+          <button type="button" className="btn" style={{ width: '100%' }} onClick={startSsoLogin}>Đăng nhập qua MiniSSO</button>
         </div>
       </div>
     )
