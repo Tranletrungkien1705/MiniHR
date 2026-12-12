@@ -27,6 +27,12 @@ export { VinaWorkflowMap } from './components/VinaWorkflowMap.jsx';
 export { VinaSkyTopbar } from './components/VinaSkyTopbar.jsx';
 export { VinaCrossAppIntegrationsButton } from './components/VinaCrossAppIntegrations.jsx';
 export {
+  VinaScreenRbacButton,
+  VinaScreenAccessOverlay,
+  useVinaScreenRbac,
+  canUserAccessScreen,
+} from './components/VinaScreenRbac.jsx';
+export {
   VinaPageExportProvider,
   useVinaPageExportContext,
   useVinaPageExport
