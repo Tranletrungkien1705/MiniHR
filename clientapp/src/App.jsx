@@ -617,11 +617,11 @@ function Dashboard() {
       <Flash msg={msg} onClose={() => setMsg(null)} />
       <div className="kpi-grid">
         <div className="kpi"><div className="kpi-top"><span className="kpi-label">Quân số đang làm</span><span className="kpi-icon"><Icon name="users" /></span></div>
-          <div className="kpi-val">{d.headcount}</div><div className="kpi-sub"><span>Nhân sự chính thức</span><span className="delta-up">Active</span></div></div>
+          <div className="kpi-val">{d.headcount}</div><div className="kpi-sub"><span>Nhân sự chính thức</span><span className="delta-up">Đang hoạt động</span></div></div>
         <div className="kpi"><div className="kpi-top"><span className="kpi-label">Đang nghỉ phép</span><span className="kpi-icon"><Icon name="calendar" /></span></div>
           <div className="kpi-val" style={{ color: 'var(--warn)' }}>{d.onLeave}</div><div className="kpi-sub"><span>Đơn OT chờ duyệt: <b>{d.pendingOvertimes || 0}</b></span></div></div>
         <div className="kpi"><div className="kpi-top"><span className="kpi-label">Đơn phép chờ duyệt</span><span className="kpi-icon"><Icon name="clock" /></span></div>
-          <div className="kpi-val">{d.pendingLeaves}</div><div className="kpi-sub"><span>Cần xử lý C1/C2</span>{d.pendingLeaves > 0 && <span className="delta-warn">Pending</span>}</div></div>
+          <div className="kpi-val">{d.pendingLeaves}</div><div className="kpi-sub"><span>Cần xử lý C1/C2</span>{d.pendingLeaves > 0 && <span className="delta-warn">Chờ xử lý</span>}</div></div>
         <div className="kpi"><div className="kpi-top"><span className="kpi-label">Quỹ lương gần nhất</span><span className="kpi-icon"><Icon name="finance" /></span></div>
           <div className="kpi-val" style={{ color: 'var(--ok)', fontSize: 19 }}>{fmtMoney(d.payrollMonth)}</div><div className="kpi-sub"><span>Hoa hồng duyệt tháng: {fmtMoney(d.currentMonthCommission || 0)}</span></div></div>
       </div>
