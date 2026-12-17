@@ -567,7 +567,11 @@ function Dashboard() {
       pendingCount: approvalPending,
       countLabel: 'chờ duyệt',
       status: approvalPending > 0 ? 'warn' : 'ok',
-      to: '/leaves'
+      to: '/leaves',
+      passLabel: 'Đã duyệt → Tính lương VN',
+      passRoute: '/payrolls',
+      failLabel: 'Kiểm tra lại → Chấm công',
+      failRoute: '/attendance'
     },
     {
       id: 'b5',
@@ -592,7 +596,11 @@ function Dashboard() {
       pendingCount: pipeStats.pendingPerfCount,
       countLabel: 'hồ sơ OKR',
       status: pipeStats.pendingPerfCount > 0 ? 'warn' : 'ok',
-      to: '/performance'
+      to: '/performance',
+      passLabel: 'Duyệt UNC → Báo cáo BHXH/TNCN',
+      passRoute: '/reports/bhxh-pit',
+      failLabel: 'Hiệu chuẩn → Khóa lương 3 cấp',
+      failRoute: '/hr-compliance'
     },
     {
       id: 'b7',
@@ -620,7 +628,10 @@ function Dashboard() {
         subtitle="Từ Tuyển dụng ATS & Phân ca → Chấm công / OT → Phê duyệt C1/C2 → Tính lương BHXH/TNCN 2026 → Báo cáo D02-LT & 05/KK-TNCN."
         steps={workflowSteps}
         activeStepId={approvalPending > 0 ? 'b4' : 'b5'}
-        onSelectStep={(step) => step?.to && navigate(step.to)}
+        onSelectStep={(step) => {
+          const target = step?.route || step?.to
+          if (target) navigate(target)
+        }}
       />
       <Flash msg={msg} onClose={() => setMsg(null)} />
       <div className="kpi-grid">
