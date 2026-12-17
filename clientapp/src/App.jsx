@@ -236,7 +236,7 @@ function ShellLayout({ externalRefresh = 0 }) {
     }).catch(e => setShellErr({ ok: false, text: `Không tải được danh sách đơn vị: ${e.message}` }))
   }
 
-  useEffect(() => { loadOrgs() }, [])
+  useEffect(() => { if (session.authenticated) loadOrgs() }, [session.authenticated])
   useEffect(() => {
     try { window.getSelection()?.removeAllRanges() } catch {}
     const t = setTimeout(() => { try { window.getSelection()?.removeAllRanges() } catch {} }, 80)
