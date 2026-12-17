@@ -1,9 +1,11 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MiniHR.Services;
 
 namespace MiniHR.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/v1/export")]
 public class ExportController(IHrExportService exportSvc) : ControllerBase
 {

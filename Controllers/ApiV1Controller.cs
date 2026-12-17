@@ -1,4 +1,6 @@
+using System.Security.Claims;
 using System.Text;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MiniHR.Data;
@@ -11,10 +13,25 @@ namespace MiniHR.Controllers;
 /// API JSON cho SPA React. DTO phẳng. Dashboard cache Redis 30s theo tenant (X-Cache).
 /// </summary>
 [ApiController]
+[Authorize]
 [Route("api/v1")]
 [Produces("application/json")]
 public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant, AppDbContext db) : ControllerBase
 {
+    private IActionResult? EnforcePrivilegedRole(params string[] allowedRoles)
+    {
+        if (User?.Identity?.IsAuthenticated != true) return null;
+        if (string.Equals(User.Identity.AuthenticationType, "ApiKey", StringComparison.Ordinal)) return null;
+        var roles = User.Claims
+            .Where(c => c.Type == "role" || c.Type == ClaimTypes.Role)
+            .Select(c => c.Value)
+            .Where(v => !string.IsNullOrWhiteSpace(v))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (roles.Contains("Guest")) return Forbid();
+        if (roles.Count > 0 && roles.Contains("Nhân viên") && !allowedRoles.Any(r => roles.Contains(r)))
+            return Forbid();
+        return null;
+    }
     private static string SafeCsvCell(string? value)
     {
         var s = value ?? "";
@@ -300,10 +317,11 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
             .ToListAsync();
 
         var idStr = id.ToString();
-        var auditLogs = await db.AuditLogs.AsNoTracking()
+        var auditLogs = await db.AuditLogs
             .Where(a => (a.EntityName == "Employee" && a.EntityId == idStr)
                 || (e.Code != "" && a.Summary.Contains(e.Code))
                 || (e.FullName != "" && a.Summary.Contains(e.FullName)))
+            .AsNoTracking()
             .OrderByDescending(a => a.CreatedAt)
             .Take(50)
             .ToListAsync();
@@ -401,6 +419,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("employees")]
     public async Task<IActionResult> CreateEmployee([FromBody] EmpReq r)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager") is { } deny) return deny;
         if (string.IsNullOrWhiteSpace(r.FullName)) return BadRequest(new { error = "Cần họ tên." });
         try
         {
@@ -450,6 +469,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpDelete("employees/{id:int}")]
     public async Task<IActionResult> DeleteEmployee(int id)
     {
+        if (EnforcePrivilegedRole("Admin", "HR") is { } deny) return deny;
         var (ok, archived, msg) = await svc.DeleteOrArchiveEmployeeAsync(id);
         if (!ok) return NotFound(new { error = msg });
         await cache.RemoveByPrefixAsync("hr:");
@@ -518,6 +538,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("leaves/{id:int}/approve")]
     public async Task<IActionResult> Approve(int id, [FromBody] ApproveReq r)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B") is { } deny) return deny;
         var (ok, msg) = await svc.ApproveLeaveAsync(id, r.Approve, r.Level, r.ApproverName, r.Note);
         if (ok) await cache.RemoveByPrefixAsync("hr:");
         return ok ? Ok(new { ok, msg }) : BadRequest(new { ok, error = msg });
@@ -613,6 +634,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("overtimes/{id:int}/approve")]
     public async Task<IActionResult> ApproveOvertime(int id, [FromBody] ApproveReq r)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B") is { } deny) return deny;
         var (ok, msg) = await svc.ApproveOvertimeAsync(id, r.Approve, r.Level, r.ApproverName, r.Note);
         if (ok) await cache.RemoveByPrefixAsync("hr:");
         return ok ? Ok(new { ok, msg }) : BadRequest(new { error = msg });
@@ -817,6 +839,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("payrolls")]
     public async Task<IActionResult> RunPayroll([FromBody] PayrollReq r)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "C&B", "Manager") is { } deny) return deny;
         var (ok, msg, id) = await svc.RunPayrollAsync(r.Period ?? VnTime.CurrentPeriod);
         if (ok) await cache.RemoveByPrefixAsync("hr:");
         return ok ? Ok(new { id, msg }) : BadRequest(new { error = msg });
@@ -825,6 +848,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("payrolls/{id:int}/recalculate")]
     public async Task<IActionResult> RecalculatePayroll(int id)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "C&B", "Manager") is { } deny) return deny;
         var (ok, msg, runId) = await svc.RecalculatePayrollAsync(id);
         if (ok) await cache.RemoveByPrefixAsync("hr:");
         return ok ? Ok(new { ok, id = runId, msg }) : BadRequest(new { error = msg });
@@ -833,6 +857,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("payrolls/{id:int}/close")]
     public async Task<IActionResult> ClosePayroll(int id)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "C&B", "Manager") is { } deny) return deny;
         try
         {
             await svc.ClosePayrollAsync(id);
@@ -845,6 +870,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("payrolls/{id:int}/reopen")]
     public async Task<IActionResult> ReopenPayroll(int id, [FromBody] ReopenReq r)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "C&B") is { } deny) return deny;
         var (ok, msg) = await svc.ReopenPayrollAsync(id, r.Reason ?? "");
         if (ok) await cache.RemoveByPrefixAsync("hr:");
         return ok ? Ok(new { ok, msg }) : BadRequest(new { error = msg });
@@ -1252,6 +1278,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("statutory-policies")]
     public async Task<IActionResult> SaveStatutoryPolicy([FromBody] StatutoryPolicyConfig cfg)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "C&B") is { } deny) return deny;
         try { return Ok(await svc.SaveStatutoryPolicyAsync(cfg)); }
         catch (InvalidOperationException ex) { return BadRequest(new { error = ex.Message }); }
     }

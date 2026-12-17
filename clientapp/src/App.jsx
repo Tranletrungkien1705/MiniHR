@@ -160,7 +160,11 @@ function ShellLayout({ externalRefresh = 0 }) {
 
   useEffect(() => {
     if (session.authenticated) {
-      try { sessionStorage.removeItem('vc_sso_retried') } catch {}
+      try {
+        sessionStorage.removeItem('vc_sso_retried')
+      } catch (e) {
+        console.warn('Không thể xóa cờ vc_sso_retried:', e)
+      }
       return
     }
     if (loggingOut.current || !session.checked) return
@@ -171,12 +175,18 @@ function ShellLayout({ externalRefresh = 0 }) {
     try {
       if (sessionStorage.getItem('vc_sso_retried') !== '1') {
         const t = setTimeout(() => {
-          try { sessionStorage.setItem('vc_sso_retried', '1') } catch {}
+          try {
+            sessionStorage.setItem('vc_sso_retried', '1')
+          } catch (e) {
+            console.warn('Không thể lưu cờ vc_sso_retried:', e)
+          }
           startSsoLogin()
         }, 1200)
         return () => clearTimeout(t)
       }
-    } catch {}
+    } catch (e) {
+      console.warn('Không thể đọc sessionStorage cho SSO retry:', e)
+    }
   }, [session.checked, session.authenticated, ssoError, startSsoLogin])
 
   const handleLogout = async () => {
@@ -238,8 +248,15 @@ function ShellLayout({ externalRefresh = 0 }) {
 
   useEffect(() => { if (session.authenticated) loadOrgs() }, [session.authenticated])
   useEffect(() => {
-    try { window.getSelection()?.removeAllRanges() } catch {}
-    const t = setTimeout(() => { try { window.getSelection()?.removeAllRanges() } catch {} }, 80)
+    const clearDomSelection = () => {
+      try {
+        window.getSelection()?.removeAllRanges()
+      } catch (e) {
+        console.warn('Không thể xóa vùng chọn văn bản:', e)
+      }
+    }
+    clearDomSelection()
+    const t = setTimeout(clearDomSelection, 80)
     return () => clearTimeout(t)
   }, [loc.pathname])
 
@@ -344,7 +361,7 @@ function ShellLayout({ externalRefresh = 0 }) {
               <span className="muted">Đơn vị:</span>
               <select className="hr-org-select" value={currentOrgId} aria-label="Chuyển đổi đơn vị"
                 onChange={e => handleOrgSwitch(e.target.value)}>
-                {orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+                {orgs.length === 0 ? <option value="">— Đang tải đơn vị —</option> : orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
               </select>
             </div>
             <button type="button" className="btn xs ghost" onClick={() => setConsentOpen(true)} title="Quyền riêng tư tự nguyện NĐ 13/2023">NĐ 13/2023</button>

@@ -510,7 +510,7 @@ function LeaveForm({ onClose, onSaved }) {
     <Modal title="Tạo đơn nghỉ phép" onClose={onClose} footer={<><button type="button" className="btn gray sm" onClick={onClose}>Hủy</button><button type="button" className="btn sm" onClick={save}>Gửi đơn</button></>}>
       {err && <Flash msg={{ ok: false, text: err }} />}
       <div className="form-grid">
-        <Field label="Nhân viên"><select value={f.employeeId} onChange={e => setF({ ...f, employeeId: e.target.value })}>{emps.map(e => <option key={e.id} value={e.id}>{e.fullName} ({e.code}) — còn {e.leaveBalanceDays ?? e.annualLeaveDays}d</option>)}</select></Field>
+        <Field label="Nhân viên"><select value={f.employeeId} onChange={e => setF({ ...f, employeeId: e.target.value })}>{emps.length === 0 ? <option value="">— Chưa có nhân viên —</option> : emps.map(e => <option key={e.id} value={e.id}>{e.fullName} ({e.code}) — còn {e.leaveBalanceDays ?? e.annualLeaveDays}d</option>)}</select></Field>
         <Field label="Loại phép"><select value={f.type} onChange={e => setF({ ...f, type: e.target.value })}>{LEAVETYPES.map((t, i) => <option key={i} value={i}>{t}</option>)}</select></Field>
         <Field label="Ca nghỉ"><select value={f.session} onChange={e => setF({ ...f, session: e.target.value })}>{LEAVESESSIONS.map((s, i) => <option key={i} value={i}>{s}</option>)}</select></Field>
         <Field label="Từ ngày"><input type="date" value={f.fromDate} onChange={e => setF({ ...f, fromDate: e.target.value })} /></Field>
@@ -828,7 +828,7 @@ function OvertimeForm({ onClose, onSaved }) {
         </div>
       )}
       <div className="form-grid">
-        <Field label="Nhân viên"><select value={f.employeeId} onChange={e => setF({ ...f, employeeId: e.target.value })}>{emps.map(e => <option key={e.id} value={e.id}>{e.fullName} ({e.code})</option>)}</select></Field>
+        <Field label="Nhân viên"><select value={f.employeeId} onChange={e => setF({ ...f, employeeId: e.target.value })}>{emps.length === 0 ? <option value="">— Chưa có nhân viên —</option> : emps.map(e => <option key={e.id} value={e.id}>{e.fullName} ({e.code})</option>)}</select></Field>
         <Field label="Ngày OT"><input type="date" value={f.workDate} onChange={e => setF({ ...f, workDate: e.target.value })} /></Field>
         <Field label="Số giờ OT"><input type="number" step="0.5" min="0.5" max="12" value={f.hours} onChange={e => setF({ ...f, hours: e.target.value })} /></Field>
         <Field label="Hệ số OT"><select value={f.otType} onChange={e => setF({ ...f, otType: e.target.value })}>{OTTYPES.map((t, i) => <option key={i} value={i}>{t}</option>)}</select></Field>
@@ -893,7 +893,7 @@ function BulkAssignShiftModal({ shifts, emps, onClose, onSaved }) {
     <Modal title="Phân ca hàng loạt" onClose={onClose} footer={<><button type="button" className="btn gray sm" onClick={onClose}>Hủy</button><button type="button" className="btn sm" onClick={save}>Áp dụng phân ca</button></>}>
       {err && <Flash msg={{ ok: false, text: err }} />}
       <div className="form-grid">
-        <Field label="Chọn ca làm việc"><select value={shiftId} onChange={e => setShiftId(e.target.value)}>{shifts.map(s => <option key={s.id} value={s.id}>{s.code} — {s.name} ({s.startTime}–{s.endTime})</option>)}</select></Field>
+        <Field label="Chọn ca làm việc"><select value={shiftId} onChange={e => setShiftId(e.target.value)}>{shifts.length === 0 ? <option value="">— Chưa có ca làm việc —</option> : shifts.map(s => <option key={s.id} value={s.id}>{s.code} — {s.name} ({s.startTime}–{s.endTime})</option>)}</select></Field>
         <Field label="Chọn nhanh"><button type="button" className="btn ghost sm" onClick={() => setEmpIds(emps.map(e => e.id))}>Chọn tất cả ({emps.length} NV)</button></Field>
         <Field label="Từ ngày"><input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} /></Field>
         <Field label="Đến ngày"><input type="date" value={toDate} onChange={e => setToDate(e.target.value)} /></Field>

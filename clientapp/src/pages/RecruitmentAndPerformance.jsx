@@ -367,7 +367,7 @@ function CandidateForm({ reqs, onClose, onSaved }) {
       footer={<><button type="button" className="btn gray sm" onClick={onClose}>Hủy</button><button type="button" className="btn sm" onClick={save}>Lưu ứng viên</button></>}>
       {err && <Flash msg={{ ok: false, text: err }} />}
       <div className="form-grid">
-        <Field label="Vị trí ứng tuyển *"><select value={f.requisitionId} onChange={e => setF({ ...f, requisitionId: e.target.value })}>{reqs.map(r => <option key={r.id} value={r.id}>{r.code} · {r.title}</option>)}</select></Field>
+        <Field label="Vị trí ứng tuyển *"><select value={f.requisitionId} onChange={e => setF({ ...f, requisitionId: e.target.value })}>{reqs.length === 0 ? <option value="">— Chưa có vị trí —</option> : reqs.map(r => <option key={r.id} value={r.id}>{r.code} · {r.title}</option>)}</select></Field>
         <Field label="Họ và tên *"><input value={f.fullName} onChange={e => setF({ ...f, fullName: e.target.value })} /></Field>
         <Field label="Email"><input type="email" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} /></Field>
         <Field label="Số điện thoại"><input value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></Field>
@@ -412,7 +412,7 @@ export function ChecklistsPage() {
     api.employees().then(r => {
       setEmps(r.data || [])
       if (r.data?.[0]) setNewCl(c => ({ ...c, employeeId: r.data[0].id }))
-    }).catch(() => {})
+    }).catch(e => setMsg({ ok: false, text: `Không tải được danh sách nhân viên: ${e.message}` }))
   }, [])
 
   const toggleItem = async (itemId) => {
@@ -543,7 +543,7 @@ export function ChecklistsPage() {
         <Modal title="Tạo Checklist Onboarding / Offboarding" onClose={() => setShowNew(false)}
           footer={<><button type="button" className="btn gray sm" onClick={() => setShowNew(false)}>Hủy</button><button type="button" className="btn sm" onClick={createCl}>Tạo Checklist</button></>}>
           <div className="form-grid">
-            <Field label="Nhân viên"><select value={newCl.employeeId} onChange={e => setNewCl({ ...newCl, employeeId: e.target.value })}>{emps.map(e => <option key={e.id} value={e.id}>{e.code} · {e.fullName}</option>)}</select></Field>
+            <Field label="Nhân viên"><select value={newCl.employeeId} onChange={e => setNewCl({ ...newCl, employeeId: e.target.value })}>{emps.length === 0 ? <option value="">— Chưa có nhân viên —</option> : emps.map(e => <option key={e.id} value={e.id}>{e.code} · {e.fullName}</option>)}</select></Field>
             <Field label="Loại luồng"><select value={newCl.flowType} onChange={e => setNewCl({ ...newCl, flowType: e.target.value })}>{CHECKFLOWS.map((f, i) => <option key={i} value={i}>{f}</option>)}</select></Field>
             <Field label="Tiêu đề"><input value={newCl.title} onChange={e => setNewCl({ ...newCl, title: e.target.value })} placeholder="Tự sinh nếu để trống" /></Field>
             <Field label="Hạn hoàn tất"><input type="date" value={newCl.targetDate} onChange={e => setNewCl({ ...newCl, targetDate: e.target.value })} /></Field>
@@ -742,8 +742,8 @@ export function PerformanceOKR() {
         <Modal title="Giao Mục tiêu OKR / KPI Mới" onClose={() => setShowNewRev(false)}
           footer={<><button type="button" className="btn gray sm" onClick={() => setShowNewRev(false)}>Hủy</button><button type="button" className="btn sm" onClick={createReview}>Lưu OKR/KPI</button></>}>
           <div className="form-grid">
-            <Field label="Chu kỳ"><select value={newRev.cycleId} onChange={e => setNewRev({ ...newRev, cycleId: e.target.value })}>{cycles.map(c => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</select></Field>
-            <Field label="Nhân viên"><select value={newRev.employeeId} onChange={e => setNewRev({ ...newRev, employeeId: e.target.value })}>{emps.map(e => <option key={e.id} value={e.id}>{e.code} · {e.fullName}</option>)}</select></Field>
+            <Field label="Chu kỳ"><select value={newRev.cycleId} onChange={e => setNewRev({ ...newRev, cycleId: e.target.value })}>{cycles.length === 0 ? <option value="">— Chưa có chu kỳ —</option> : cycles.map(c => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</select></Field>
+            <Field label="Nhân viên"><select value={newRev.employeeId} onChange={e => setNewRev({ ...newRev, employeeId: e.target.value })}>{emps.length === 0 ? <option value="">— Chưa có nhân viên —</option> : emps.map(e => <option key={e.id} value={e.id}>{e.code} · {e.fullName}</option>)}</select></Field>
             <Field label="Mục tiêu chính *"><input value={newRev.objectiveTitle} onChange={e => setNewRev({ ...newRev, objectiveTitle: e.target.value })} placeholder="VD: Đạt 120% doanh số quý" /></Field>
             <Field label="Điểm tự chấm ban đầu"><input type="number" min="0" max="100" value={newRev.selfScore} onChange={e => setNewRev({ ...newRev, selfScore: e.target.value })} /></Field>
           </div>

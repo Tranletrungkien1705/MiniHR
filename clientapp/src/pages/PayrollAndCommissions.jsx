@@ -381,7 +381,7 @@ export function Commissions() {
               </Field>
               <Field label="Nhân viên">
                 <select value={calc.employeeId} onChange={e => updCalc('employeeId', e.target.value)}>
-                  {emps.map(e => <option key={e.id} value={e.id}>{e.code} · {e.fullName}</option>)}
+                  {emps.length === 0 ? <option value="">— Chưa có nhân viên —</option> : emps.map(e => <option key={e.id} value={e.id}>{e.code} · {e.fullName}</option>)}
                 </select>
               </Field>
               <Field label="Kỳ lương áp dụng"><input type="month" value={calc.period} onChange={e => updCalc('period', e.target.value)} /></Field>

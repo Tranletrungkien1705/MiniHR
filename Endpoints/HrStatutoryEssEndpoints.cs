@@ -22,7 +22,7 @@ public static class HrStatutoryEssServiceExtensions
 
     public static RouteGroupBuilder MapHrStatutoryEssEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        var group = endpoints.MapGroup("/api/v1/hr-suite").WithTags("HR Statutory · ESS · Payroll Locks · 05/QTT-TNCN");
+        var group = endpoints.MapGroup("/api/v1/hr-suite").WithTags("HR Statutory · ESS · Payroll Locks · 05/QTT-TNCN").RequireAuthorization();
 
         group.MapGet("/summary", async (HrStatutoryEssStore store, CancellationToken ct) =>
         {
@@ -1338,9 +1338,10 @@ public sealed class HrStatutoryEssStore : IAsyncDisposable
                     });
                 }
             }
-            catch
+            catch (Exception ex)
             {
                 // Fallback an toàn cho test fixture chỉ dựng bảng HrEssRequests tối giản
+                Console.Error.WriteLine($"[MiniHR] ESS public employee lookup fallback: {ex.GetType().Name}: {ex.Message}");
             }
             if (list.Count == 0)
             {

@@ -609,9 +609,13 @@ export function HrComplianceEssPage() {
                 <div className="form-grid">
                   <Field label="Nhân viên">
                     <select value={pinEmpCode} onChange={e => { setPinEmpCode(e.target.value); setUnlockedPayslip(null); setPinError('') }}>
-                      {essEmployees.map(e => (
-                        <option key={e.code} value={e.code}>{e.code} — {e.fullName} ({e.department})</option>
-                      ))}
+                      {essEmployees.length === 0 ? (
+                        <option value="">— Đang tải nhân viên —</option>
+                      ) : (
+                        essEmployees.map(e => (
+                          <option key={e.code} value={e.code}>{e.code} — {e.fullName} ({e.department})</option>
+                        ))
+                      )}
                     </select>
                   </Field>
                   <Field label="Kỳ lương">
@@ -715,7 +719,11 @@ export function HrComplianceEssPage() {
                 <div className="form-grid">
                   <Field label="Nhân viên *">
                     <select value={essNew.employeeCode} onChange={e => setEssNew({ ...essNew, employeeCode: e.target.value })}>
-                      {essEmployees.map(e => <option key={e.code} value={e.code}>{e.code} — {e.fullName}</option>)}
+                      {essEmployees.length === 0 ? (
+                        <option value="">— Đang tải nhân viên —</option>
+                      ) : (
+                        essEmployees.map(e => <option key={e.code} value={e.code}>{e.code} — {e.fullName}</option>)
+                      )}
                     </select>
                   </Field>
                   <Field label="Loại yêu cầu *">

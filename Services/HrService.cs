@@ -191,7 +191,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
             var pat = $"%{q.Trim()}%";
             query = query.Where(d => EF.Functions.Like(d.Name, pat) || EF.Functions.Like(d.Code, pat) || (d.CostCenterCode != null && EF.Functions.Like(d.CostCenterCode, pat)));
         }
-        return await query.OrderBy(d => d.Name).ToListAsync();
+        return await query.AsNoTracking().OrderBy(d => d.Name).ToListAsync();
     }
 
     public async Task<Dictionary<int, int>> HeadcountByDeptAsync() =>
@@ -306,7 +306,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
                 (e.Phone != null && EF.Functions.Like(e.Phone, pat)) ||
                 (e.Email != null && EF.Functions.Like(e.Email, pat)));
         }
-        return await query.OrderBy(e => e.Code).ToListAsync();
+        return await query.AsNoTracking().OrderBy(e => e.Code).ToListAsync();
     }
 
     public Task<Employee?> GetEmployeeAsync(int id) =>
@@ -417,7 +417,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
         var emp = await db.Employees.FirstOrDefaultAsync(x => x.Id == l.EmployeeId);
         if (emp == null) throw new InvalidOperationException("Không tìm thấy nhân viên.");
 
-        var activeLeaves = await db.Leaves
+        var activeLeaves = await db.Leaves.AsNoTracking()
             .Where(x => x.EmployeeId == l.EmployeeId && (x.Status == LeaveStatus.Pending || x.Status == LeaveStatus.PendingL2 || x.Status == LeaveStatus.Approved))
             .ToListAsync();
 
@@ -566,7 +566,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
         if (employeeId.HasValue) q = q.Where(o => o.EmployeeId == employeeId.Value);
         if (!string.IsNullOrWhiteSpace(period) && DateTime.TryParseExact(period + "-01", "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var m))
             q = q.Where(o => o.WorkDate >= m && o.WorkDate < m.AddMonths(1));
-        return (await q.ToListAsync()).OrderByDescending(o => o.WorkDate).ThenByDescending(o => o.Id).ToList();
+        return (await q.AsNoTracking().ToListAsync()).OrderByDescending(o => o.WorkDate).ThenByDescending(o => o.Id).ToList();
     }
 
     public async Task<OvertimeCapInfo> GetOvertimeCapsAsync(int employeeId, DateTime workDate)
@@ -850,7 +850,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
             var pat = $"%{q.Trim()}%";
             query = query.Where(c => EF.Functions.Like(c.Employee.FullName, pat) || EF.Functions.Like(c.Employee.Code, pat));
         }
-        return (await query.ToListAsync()).OrderByDescending(c => c.Period).ThenByDescending(c => c.FinalAmount).ToList();
+        return (await query.AsNoTracking().ToListAsync()).OrderByDescending(c => c.Period).ThenByDescending(c => c.FinalAmount).ToList();
     }
 
     public async Task<(bool ok, string msg, int id, CommissionRecord? record)> CreateCommissionAsync(
@@ -1144,7 +1144,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
     public async Task<HrDash> DashboardAsync()
     {
         var emps = await db.Employees.AsNoTracking().Include(e => e.Department).Where(e => !e.IsDeleted).ToListAsync();
-        var lastRun = await db.PayrollRuns.Include(p => p.Lines).OrderByDescending(p => p.Period).FirstOrDefaultAsync();
+        var lastRun = await db.PayrollRuns.AsNoTracking().Include(p => p.Lines).OrderByDescending(p => p.Period).FirstOrDefaultAsync();
         var byDept = emps.Where(e => e.Status == EmpStatus.Active)
             .GroupBy(e => new { Name = e.Department?.Name ?? "(chưa PB)", Code = e.Department?.Code ?? "—" })
             .Select(g => (g.Key.Name, g.Count(), g.Key.Code))
@@ -1452,7 +1452,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
             var pat = $"%{q.Trim()}%";
             query = query.Where(r => EF.Functions.Like(r.Code, pat) || EF.Functions.Like(r.Title, pat));
         }
-        return await query.OrderByDescending(r => r.CreatedAt).ToListAsync();
+        return await query.AsNoTracking().OrderByDescending(r => r.CreatedAt).ToListAsync();
     }
 
     public async Task<JobRequisition> SaveRequisitionAsync(JobRequisition req)
@@ -1497,7 +1497,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
             var pat = $"%{q.Trim()}%";
             query = query.Where(c => EF.Functions.Like(c.FullName, pat) || EF.Functions.Like(c.Code, pat) || (c.Email != null && EF.Functions.Like(c.Email, pat)));
         }
-        return await query.OrderByDescending(c => c.CreatedAt).ToListAsync();
+        return await query.AsNoTracking().OrderByDescending(c => c.CreatedAt).ToListAsync();
     }
 
     public async Task<Candidate> CreateCandidateAsync(Candidate c)
@@ -1599,7 +1599,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
             var pat = $"%{q.Trim()}%";
             query = query.Where(c => EF.Functions.Like(c.Title, pat) || (c.Employee != null && (EF.Functions.Like(c.Employee.FullName, pat) || EF.Functions.Like(c.Employee.Code, pat))));
         }
-        return await query.OrderByDescending(c => c.CreatedAt).ToListAsync();
+        return await query.AsNoTracking().OrderByDescending(c => c.CreatedAt).ToListAsync();
     }
 
     public async Task<EmployeeChecklist> CreateChecklistAsync(int employeeId, ChecklistFlowType flowType, string? title, DateTime? targetDate, string? notes)
@@ -1738,7 +1738,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
             var pat = $"%{q.Trim()}%";
             query = query.Where(r => EF.Functions.Like(r.ObjectiveTitle, pat) || (r.Employee != null && (EF.Functions.Like(r.Employee.FullName, pat) || EF.Functions.Like(r.Employee.Code, pat))));
         }
-        return await query.OrderByDescending(r => r.UpdatedAt).ToListAsync();
+        return await query.AsNoTracking().OrderByDescending(r => r.UpdatedAt).ToListAsync();
     }
 
     public static string ScoreToRatingGrade(decimal score) => score switch
