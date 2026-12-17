@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Routes, Route, NavLink, Link, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import { api, downloadExport, exportCurrentTable, fetchExportBlob, fmtMoney, fmtDate, vnPeriodIso } from './api'
 import { Badge, CommandPalette, DataTablePager, EnterpriseDonutChart, Field, Flash, HorizontalBarChart, Icon } from './components/EnterprisePrimitives'
@@ -9,6 +9,7 @@ import { EmployeeDetailPage } from './pages/EmployeeDetailPage'
 import { PayrollDetailPage } from './pages/PayrollDetailPage'
 import { ReportsBI } from './pages/ReportsBI'
 import { ChecklistsPage, PerformanceOKR, RecruitmentATS } from './pages/RecruitmentAndPerformance'
+const HrComplianceEssPage = lazy(() => import('./pages/HrComplianceEssPage').then(m => ({ default: m.HrComplianceEssPage })))
 import {
   VinaNotifBell,
   VinaRowDetailHost,
@@ -63,6 +64,13 @@ const MODULES = [
       { to: '/', label: 'Tổng quan nhân sự', icon: 'dashboard', end: true },
       { to: '/reports', label: 'Báo cáo & Chi phí nhân sự', icon: 'chart', end: true },
       { to: '/reports/bhxh-pit', label: 'Báo cáo bảo hiểm & Thuế TNCN', icon: 'finance' }
+    ]
+  },
+  {
+    id: 'hr-compliance', label: 'BHXH 2024 · ESS · Khóa Lương', icon: 'finance',
+    tierTitle: 'Luật BHXH 2024, ESS Mobile PIN & Khóa Lương 3 cấp',
+    items: [
+      { to: '/hr-compliance', label: 'BHXH 2024 · ESS · Khóa Lương', icon: 'finance' }
     ]
   }
 ]
@@ -203,7 +211,7 @@ function ShellLayout({ externalRefresh = 0 }) {
   const activeItem = useMemo(() => flatItems.find(it => matchItem(it, loc.pathname)) || activeMod.items[0], [flatItems, activeMod, loc.pathname])
 
   const skyGroups = useMemo(() => {
-    const ordered = [MODULES[3], MODULES[0], MODULES[1], MODULES[2]]
+    const ordered = [MODULES[3], MODULES[0], MODULES[1], MODULES[2], MODULES[4]]
     return ordered.map(m => ({
       id: m.id,
       label: m.label,
@@ -798,6 +806,7 @@ export default function App() {
           <Route path="payrolls" element={<Payrolls />} />
           <Route path="payrolls/:id" element={<PayrollDetailPage />} />
           <Route path="commissions" element={<Commissions />} />
+          <Route path="hr-compliance" element={<Suspense fallback={<div className="card"><p className="muted">Đang tải phân hệ BHXH 2024 &amp; ESS…</p></div>}><HrComplianceEssPage /></Suspense>} />
         </Route>
       </Routes>
 

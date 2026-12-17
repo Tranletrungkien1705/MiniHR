@@ -185,7 +185,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
     // ── Departments & Org Chart ──
     public async Task<List<Department>> DepartmentsAsync(string? q = null)
     {
-        var query = db.Departments.AsQueryable();
+        var query = db.Departments.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(q))
         {
             var pat = $"%{q.Trim()}%";
@@ -294,7 +294,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
     // ── Employees ──
     public async Task<List<Employee>> EmployeesAsync(string? q, int? deptId, bool includeDeleted = false)
     {
-        var query = db.Employees.Include(e => e.Department).AsQueryable();
+        var query = db.Employees.AsNoTracking().Include(e => e.Department).AsQueryable();
         if (!includeDeleted) query = query.Where(e => !e.IsDeleted);
         if (deptId.HasValue) query = query.Where(e => e.DepartmentId == deptId.Value);
         if (!string.IsNullOrWhiteSpace(q))
@@ -396,7 +396,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
     // ── Leaves (0.5 day, weekend exclusion, overlap guard, L1->L2, cancel/revoke) ──
     public async Task<List<LeaveRequest>> LeavesAsync(LeaveStatus? status)
     {
-        var q = db.Leaves.Include(l => l.Employee).AsQueryable();
+        var q = db.Leaves.AsNoTracking().Include(l => l.Employee).AsQueryable();
         if (status.HasValue) q = q.Where(l => l.Status == status.Value);
         var list = await q.ToListAsync();
         foreach (var l in list)
@@ -561,7 +561,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
     // ── Overtime Multi-Level Workflow & Caps ──
     public async Task<List<OvertimeRequest>> OvertimesAsync(OvertimeStatus? status = null, string? period = null, int? employeeId = null)
     {
-        var q = db.OvertimeRequests.Include(o => o.Employee).AsQueryable();
+        var q = db.OvertimeRequests.AsNoTracking().Include(o => o.Employee).AsQueryable();
         if (status.HasValue) q = q.Where(o => o.Status == status.Value);
         if (employeeId.HasValue) q = q.Where(o => o.EmployeeId == employeeId.Value);
         if (!string.IsNullOrWhiteSpace(period) && DateTime.TryParseExact(period + "-01", "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var m))
@@ -576,7 +576,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
         var yStart = new DateTime(workDate.Year, 1, 1);
         var yEnd = yStart.AddYears(1);
 
-        var items = await db.OvertimeRequests
+        var items = await db.OvertimeRequests.AsNoTracking()
             .Where(o => o.EmployeeId == employeeId && o.WorkDate >= yStart && o.WorkDate < yEnd
                 && (o.Status == OvertimeStatus.Approved || o.Status == OvertimeStatus.PendingL1 || o.Status == OvertimeStatus.PendingL2))
             .ToListAsync();
@@ -711,7 +711,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
 
     // ── Commission Policies & Calculator ──
     public Task<List<CommissionPolicy>> CommissionPoliciesAsync() =>
-        db.CommissionPolicies.OrderBy(p => p.Mode).ThenBy(p => p.Code).ToListAsync();
+        db.CommissionPolicies.AsNoTracking().OrderBy(p => p.Mode).ThenBy(p => p.Code).ToListAsync();
 
     public async Task<int> SaveCommissionPolicyAsync(CommissionPolicy policy)
     {
@@ -841,7 +841,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
 
     public async Task<List<CommissionRecord>> CommissionsAsync(string? period = null, CommissionMode? mode = null, CommissionStatus? status = null, string? q = null)
     {
-        var query = db.CommissionRecords.Include(c => c.Employee).ThenInclude(e => e.Department).AsQueryable();
+        var query = db.CommissionRecords.AsNoTracking().Include(c => c.Employee).ThenInclude(e => e.Department).AsQueryable();
         if (!string.IsNullOrWhiteSpace(period)) query = query.Where(c => c.Period == period);
         if (mode.HasValue) query = query.Where(c => c.Mode == mode.Value);
         if (status.HasValue) query = query.Where(c => c.Status == status.Value);
@@ -930,7 +930,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
 
     // ── Payrolls (VN 2024-2026 Engine) ──
     public async Task<List<PayrollRun>> PayrollsAsync() =>
-        (await db.PayrollRuns.Include(p => p.Lines).ToListAsync()).OrderByDescending(p => p.Period).ToList();
+        (await db.PayrollRuns.AsNoTracking().Include(p => p.Lines).ToListAsync()).OrderByDescending(p => p.Period).ToList();
 
     public Task<PayrollRun?> GetPayrollAsync(int id) => db.PayrollRuns.Include(p => p.Lines).FirstOrDefaultAsync(p => p.Id == id);
 
@@ -939,20 +939,20 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
         var monthEnd = monthStart.AddMonths(1);
         var periodLastDay = monthEnd.AddDays(-1);
 
-        var emps = await db.Employees.Where(e => !e.IsDeleted && e.Status != EmpStatus.Resigned).OrderBy(e => e.Code).ToListAsync();
+        var emps = await db.Employees.AsNoTracking().Where(e => !e.IsDeleted && e.Status != EmpStatus.Resigned).OrderBy(e => e.Code).ToListAsync();
 
         // Đơn nghỉ không lương / thai sản đã duyệt giao với kỳ [monthStart, periodLastDay]
-        var unpaidOrMaternityLeaves = await db.Leaves
+        var unpaidOrMaternityLeaves = await db.Leaves.AsNoTracking()
             .Where(l => l.Status == LeaveStatus.Approved
                 && (l.Type == LeaveType.Unpaid || l.Type == LeaveType.Maternity)
                 && l.FromDate <= periodLastDay && l.ToDate >= monthStart)
             .ToListAsync();
 
-        var att = await db.Attendances.Where(a => a.WorkDate >= monthStart && a.WorkDate < monthEnd).ToListAsync();
-        var approvedOts = await db.OvertimeRequests
+        var att = await db.Attendances.AsNoTracking().Where(a => a.WorkDate >= monthStart && a.WorkDate < monthEnd).ToListAsync();
+        var approvedOts = await db.OvertimeRequests.AsNoTracking()
             .Where(o => o.Status == OvertimeStatus.Approved && o.WorkDate >= monthStart && o.WorkDate < monthEnd)
             .ToListAsync();
-        var approvedComms = await db.CommissionRecords
+        var approvedComms = await db.CommissionRecords.AsNoTracking()
             .Where(c => c.Period == period && c.Status == CommissionStatus.Approved)
             .ToListAsync();
 
@@ -1066,7 +1066,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
     // ── Chấm công (Chuẩn Múi giờ Việt Nam UTC+7) ──
     public async Task<List<Attendance>> AttendancesAsync(string? period)
     {
-        var q = db.Attendances.AsQueryable();
+        var q = db.Attendances.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(period) && DateTime.TryParseExact(period + "-01", "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var m))
             q = q.Where(a => a.WorkDate >= m && a.WorkDate < m.AddMonths(1));
         return await q.OrderByDescending(a => a.WorkDate).ThenBy(a => a.EmployeeName).Take(500).ToListAsync();
@@ -1143,7 +1143,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
     // ── Dashboard & BI Report ──
     public async Task<HrDash> DashboardAsync()
     {
-        var emps = await db.Employees.Include(e => e.Department).Where(e => !e.IsDeleted).ToListAsync();
+        var emps = await db.Employees.AsNoTracking().Include(e => e.Department).Where(e => !e.IsDeleted).ToListAsync();
         var lastRun = await db.PayrollRuns.Include(p => p.Lines).OrderByDescending(p => p.Period).FirstOrDefaultAsync();
         var byDept = emps.Where(e => e.Status == EmpStatus.Active)
             .GroupBy(e => new { Name = e.Department?.Name ?? "(chưa PB)", Code = e.Department?.Code ?? "—" })
@@ -1152,8 +1152,8 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
             .ToList();
 
         var curPeriod = VnTime.CurrentPeriod;
-        int pendingOts = await db.OvertimeRequests.CountAsync(o => o.Status == OvertimeStatus.PendingL1 || o.Status == OvertimeStatus.PendingL2);
-        decimal curComm = (await db.CommissionRecords.Where(c => c.Period == curPeriod && c.Status == CommissionStatus.Approved).Select(c => c.FinalAmount).ToListAsync()).Sum();
+        int pendingOts = await db.OvertimeRequests.AsNoTracking().CountAsync(o => o.Status == OvertimeStatus.PendingL1 || o.Status == OvertimeStatus.PendingL2);
+        decimal curComm = (await db.CommissionRecords.AsNoTracking().Where(c => c.Period == curPeriod && c.Status == CommissionStatus.Approved).Select(c => c.FinalAmount).ToListAsync()).Sum();
 
         return new HrDash(
             emps.Count(e => e.Status == EmpStatus.Active),
@@ -1318,7 +1318,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
 
     private async Task<string> NextDeptCodeAsync()
     {
-        var existing = await db.Departments.IgnoreQueryFilters().Where(d => d.OrgId == tenant.OrgId).Select(d => d.Code).ToListAsync();
+        var existing = await db.Departments.AsNoTracking().IgnoreQueryFilters().Where(d => d.OrgId == tenant.OrgId).Select(d => d.Code).ToListAsync();
         int n = existing.Count + 1;
         while (existing.Contains($"PB{n:D2}", StringComparer.OrdinalIgnoreCase)) n++;
         return $"PB{n:D2}";
@@ -1326,7 +1326,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
 
     private async Task<string> NextEmpCodeAsync()
     {
-        var existing = await db.Employees.IgnoreQueryFilters().Where(e => e.OrgId == tenant.OrgId).Select(e => e.Code).ToListAsync();
+        var existing = await db.Employees.AsNoTracking().IgnoreQueryFilters().Where(e => e.OrgId == tenant.OrgId).Select(e => e.Code).ToListAsync();
         int n = existing.Count + 1;
         while (existing.Contains($"NV{n:D4}", StringComparer.OrdinalIgnoreCase)) n++;
         return $"NV{n:D4}";
@@ -1334,7 +1334,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
 
     // ── Wave 2-3: WorkShifts, ShiftSchedules & OT Calculator ──
     public Task<List<WorkShift>> WorkShiftsAsync() =>
-        db.WorkShifts.OrderBy(s => s.Code).ToListAsync();
+        db.WorkShifts.AsNoTracking().OrderBy(s => s.Code).ToListAsync();
 
     public async Task<WorkShift> SaveWorkShiftAsync(WorkShift s)
     {
@@ -1374,7 +1374,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
 
     public async Task<List<ShiftSchedule>> ShiftSchedulesAsync(string? period = null, int? deptId = null)
     {
-        var q = db.ShiftSchedules.Include(s => s.Employee).ThenInclude(e => e!.Department).Include(s => s.Shift).AsQueryable();
+        var q = db.ShiftSchedules.AsNoTracking().Include(s => s.Employee).ThenInclude(e => e!.Department).Include(s => s.Shift).AsQueryable();
         if (!string.IsNullOrWhiteSpace(period) && DateTime.TryParseExact(period + "-01", "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var mStart))
             q = q.Where(s => s.WorkDate >= mStart && s.WorkDate < mStart.AddMonths(1));
         if (deptId.HasValue)
@@ -1445,7 +1445,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
     // ── Wave 2-3: ATS Recruitment Pipeline ──
     public async Task<List<JobRequisition>> RequisitionsAsync(RequisitionStatus? status = null, string? q = null)
     {
-        var query = db.JobRequisitions.Include(r => r.Department).AsQueryable();
+        var query = db.JobRequisitions.AsNoTracking().Include(r => r.Department).AsQueryable();
         if (status.HasValue) query = query.Where(r => r.Status == status.Value);
         if (!string.IsNullOrWhiteSpace(q))
         {
@@ -1462,7 +1462,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
         {
             if (string.IsNullOrWhiteSpace(req.Code))
             {
-                int n = await db.JobRequisitions.IgnoreQueryFilters().CountAsync() + 1;
+                int n = await db.JobRequisitions.AsNoTracking().IgnoreQueryFilters().CountAsync() + 1;
                 req.Code = $"REQ-2026-{n:D2}";
             }
             else req.Code = req.Code.Trim().ToUpperInvariant();
@@ -1489,7 +1489,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
 
     public async Task<List<Candidate>> CandidatesAsync(int? requisitionId = null, CandidateStage? stage = null, string? q = null)
     {
-        var query = db.Candidates.Include(c => c.Requisition).ThenInclude(r => r!.Department).AsQueryable();
+        var query = db.Candidates.AsNoTracking().Include(c => c.Requisition).ThenInclude(r => r!.Department).AsQueryable();
         if (requisitionId.HasValue) query = query.Where(c => c.RequisitionId == requisitionId.Value);
         if (stage.HasValue) query = query.Where(c => c.Stage == stage.Value);
         if (!string.IsNullOrWhiteSpace(q))
@@ -1538,7 +1538,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
             c.OfferAcceptedAt ??= VnTime.Now;
             if (c.Requisition != null)
             {
-                c.Requisition.HiredCount = await db.Candidates.CountAsync(x => x.RequisitionId == c.RequisitionId && (x.Stage == CandidateStage.Hired || x.Id == c.Id));
+                c.Requisition.HiredCount = await db.Candidates.AsNoTracking().CountAsync(x => x.RequisitionId == c.RequisitionId && (x.Stage == CandidateStage.Hired || x.Id == c.Id));
                 if (c.Requisition.HiredCount >= c.Requisition.HeadcountTarget) c.Requisition.Status = RequisitionStatus.Closed;
             }
             if (convertToEmployee && !c.HiredEmployeeId.HasValue)
@@ -1569,7 +1569,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
 
     public async Task<List<InterviewScorecard>> ScorecardsAsync(int? candidateId = null)
     {
-        var q = db.InterviewScorecards.Include(s => s.Candidate).AsQueryable();
+        var q = db.InterviewScorecards.AsNoTracking().Include(s => s.Candidate).AsQueryable();
         if (candidateId.HasValue) q = q.Where(s => s.CandidateId == candidateId.Value);
         return await q.OrderByDescending(s => s.ScheduledAt).ToListAsync();
     }
@@ -1591,7 +1591,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
     // ── Wave 2-3: Employee Onboarding / Offboarding Checklists ──
     public async Task<List<EmployeeChecklist>> ChecklistsAsync(ChecklistFlowType? flowType = null, ChecklistStatus? status = null, string? q = null)
     {
-        var query = db.EmployeeChecklists.Include(c => c.Employee).ThenInclude(e => e!.Department).Include(c => c.Items).AsQueryable();
+        var query = db.EmployeeChecklists.AsNoTracking().Include(c => c.Employee).ThenInclude(e => e!.Department).Include(c => c.Items).AsQueryable();
         if (flowType.HasValue) query = query.Where(c => c.FlowType == flowType.Value);
         if (status.HasValue) query = query.Where(c => c.Status == status.Value);
         if (!string.IsNullOrWhiteSpace(q))
@@ -1704,7 +1704,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
 
     // ── Wave 2-3: OKR / KPI Performance Review Cycles ──
     public Task<List<PerformanceCycle>> PerformanceCyclesAsync() =>
-        db.PerformanceCycles.OrderByDescending(c => c.StartDate).ToListAsync();
+        db.PerformanceCycles.AsNoTracking().OrderByDescending(c => c.StartDate).ToListAsync();
 
     public async Task<PerformanceCycle> SavePerformanceCycleAsync(PerformanceCycle c)
     {
@@ -1729,7 +1729,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
 
     public async Task<List<PerformanceReview>> PerformanceReviewsAsync(int? cycleId = null, int? employeeId = null, PerformanceReviewStatus? status = null, string? q = null)
     {
-        var query = db.PerformanceReviews.Include(r => r.Cycle).Include(r => r.Employee).ThenInclude(e => e!.Department).AsQueryable();
+        var query = db.PerformanceReviews.AsNoTracking().Include(r => r.Cycle).Include(r => r.Employee).ThenInclude(e => e!.Department).AsQueryable();
         if (cycleId.HasValue) query = query.Where(r => r.CycleId == cycleId.Value);
         if (employeeId.HasValue) query = query.Where(r => r.EmployeeId == employeeId.Value);
         if (status.HasValue) query = query.Where(r => r.Status == status.Value);
@@ -1811,7 +1811,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
 
     // ── Wave 2-3: Statutory Policies, BHXH D02-LT + PIT 05/KK-TNCN Summary BI & Audit ──
     public Task<List<StatutoryPolicyConfig>> StatutoryPoliciesAsync() =>
-        db.StatutoryPolicyConfigs.OrderByDescending(x => x.EffectiveFrom).ToListAsync();
+        db.StatutoryPolicyConfigs.AsNoTracking().OrderByDescending(x => x.EffectiveFrom).ToListAsync();
 
     public async Task<StatutoryPolicyConfig> SaveStatutoryPolicyAsync(StatutoryPolicyConfig cfg)
     {
@@ -1926,7 +1926,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
     }
 
     public Task<List<AuditLog>> AuditLogsAsync(int take = 100) =>
-        db.AuditLogs.OrderByDescending(a => a.CreatedAt).Take(Math.Clamp(take, 10, 500)).ToListAsync();
+        db.AuditLogs.AsNoTracking().OrderByDescending(a => a.CreatedAt).Take(Math.Clamp(take, 10, 500)).ToListAsync();
 
     private Task RecordAuditAsync(string action, string entityName, string entityId, string summary, string actor = "HR Admin")
     {

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using MiniHR.Data;
+using MiniHR.Endpoints;
 using MiniHR.Models;
 using MiniHR.Services;
 using Serilog;
@@ -32,6 +33,7 @@ builder.Services.AddScoped<IHrService, HrService>();
 builder.Services.AddScoped<IHrExportService, HrExportService>();
 builder.Services.AddHttpClient();
 builder.Services.AddMiniHrVinaPlatform(conn);
+builder.Services.AddHrStatutoryEssSuite(conn);
 
 var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY");
 if (string.IsNullOrWhiteSpace(ssoAuthority))
@@ -257,6 +259,7 @@ app.MapVinaSsoAuthEndpoints(o =>
     o.LegacyPasswordClientSecret = ssoClientSecret;
 });
 app.MapControllers();
+app.MapHrStatutoryEssEndpoints();
 app.UseVinaCorePlatform();
 app.MapFallbackToFile("index.html");
 app.Run();

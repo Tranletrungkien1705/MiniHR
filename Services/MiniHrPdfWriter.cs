@@ -124,9 +124,10 @@ public sealed class MiniHrPdfWriter : IDisposable
             {
                 GlobalFontSettings.FontResolver = new SystemTrueTypeFontResolver();
             }
-            catch (InvalidOperationException)
+            catch (InvalidOperationException ex)
             {
                 // Font resolver already locked by host process or sibling PdfSharpCore writer.
+                Serilog.Log.Debug(ex, "MiniHrPdfWriter: FontResolver đã được khóa trước đó, giữ nguyên cấu hình hiện hành.");
             }
             _fontResolverInitialized = true;
         }

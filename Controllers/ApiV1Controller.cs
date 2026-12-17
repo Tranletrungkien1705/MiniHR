@@ -53,7 +53,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpGet("orgs")]
     public async Task<IActionResult> Orgs()
     {
-        var orgs = await db.Orgs.IgnoreQueryFilters().OrderBy(o => o.CreatedAt)
+        var orgs = await db.Orgs.AsNoTracking().IgnoreQueryFilters().OrderBy(o => o.CreatedAt)
             .Select(o => new { o.Id, o.Name, o.ApiKey, o.CreatedAt, current = o.Id == tenant.OrgId,
                 o.TaxCode, o.BusinessRegNo, o.Address, o.LegalRepresentative, o.EntityType, o.LogoUrl, o.ParentOrgId }).ToListAsync();
         return Ok(new { currentOrgId = tenant.OrgId, items = orgs });

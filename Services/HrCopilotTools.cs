@@ -461,7 +461,7 @@ public sealed partial class CreateLeaveRequestDraftTool(IServiceScopeFactory sco
             }
             if (emp is null && !string.IsNullOrWhiteSpace(queryText))
             {
-                var allEmps = await db.Employees.Where(e => !e.IsDeleted && e.Status == EmpStatus.Active).OrderBy(e => e.Code).ToListAsync(ct);
+                var allEmps = await db.Employees.AsNoTracking().Where(e => !e.IsDeleted && e.Status == EmpStatus.Active).OrderBy(e => e.Code).ToListAsync(ct);
                 emp = allEmps.FirstOrDefault(e => norm.Contains(VinaVietnameseIntentRouter.Normalize(e.FullName)))
                     ?? allEmps.FirstOrDefault();
             }

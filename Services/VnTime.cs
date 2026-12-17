@@ -9,8 +9,8 @@ public static class VnTime
         foreach (var id in new[] { "SE Asia Standard Time", "Asia/Ho_Chi_Minh" })
         {
             try { return TimeZoneInfo.FindSystemTimeZoneById(id); }
-            catch (TimeZoneNotFoundException) { }
-            catch (InvalidTimeZoneException) { }
+            catch (TimeZoneNotFoundException ex) { Serilog.Log.Debug(ex, "VnTime: không tìm thấy múi giờ hệ thống {TimeZoneId}, thử định danh dự phòng.", id); }
+            catch (InvalidTimeZoneException ex) { Serilog.Log.Debug(ex, "VnTime: dữ liệu múi giờ hệ thống {TimeZoneId} không hợp lệ, thử định danh dự phòng.", id); }
         }
         return TimeZoneInfo.CreateCustomTimeZone("VN", TimeSpan.FromHours(7), "Vietnam Standard Time", "Vietnam Standard Time");
     }

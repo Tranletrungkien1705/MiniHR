@@ -142,7 +142,21 @@ export const api = {
   exportPayrollCostExcelUrl: (period) => `${base}/export/payroll-cost.xlsx${qs({ period })}`,
   exportPayrollCostPdfUrl: (period) => `${base}/export/payroll-cost.pdf${qs({ period })}`,
   exportBhxhPitExcelUrl: (period) => `${base}/export/bhxh-pit.xlsx${qs({ period })}`,
-  exportBhxhPitPdfUrl: (period) => `${base}/export/bhxh-pit.pdf${qs({ period })}`
+  exportBhxhPitPdfUrl: (period) => `${base}/export/bhxh-pit.pdf${qs({ period })}`,
+
+  // Track F14-HR: Luật BHXH 2024 · ESS Mobile PIN · Khóa Lương 3 cấp · 05/QTT-TNCN
+  hrSuiteSummary: () => req('/hr-suite/summary'),
+  hrSuiteStatutoryParams: () => req('/hr-suite/statutory-params'),
+  hrSuiteUpdateStatutoryParams: (b) => req('/hr-suite/statutory-params', { method: 'PUT', body: b }),
+  hrSuiteD02LtExportUrl: (period = '2026-12', format = 'csv') => `${base}/hr-suite/d02-lt/export${qs({ period, format })}`,
+  hrSuiteEssRequests: (params) => req(`/hr-suite/ess/requests${qs(params)}`),
+  hrSuiteCreateEssRequest: (b) => req('/hr-suite/ess/requests', { method: 'POST', body: b }),
+  hrSuiteUnlockPayslip: (b) => req('/hr-suite/ess/payslip/unlock', { method: 'POST', body: b }),
+  hrSuitePayrollLocks: (params) => req(`/hr-suite/payroll-locks${qs(params)}`),
+  hrSuiteApprovePayrollStep: (id, b) => req(`/hr-suite/payroll-locks/${encodeURIComponent(id)}/approve-step`, { method: 'POST', body: b || {} }),
+  hrSuiteBankBatchUrl: (id, bank = 'VCB') => `${base}/hr-suite/payroll-locks/${encodeURIComponent(id)}/bank-batch${qs({ bank })}`,
+  hrSuitePit05Qtt: (params) => req(`/hr-suite/pit-05qtt${qs(params)}`),
+  hrSuiteBatchIssuePitCert: (b) => req('/hr-suite/pit-05qtt/batch-issue-cert', { method: 'POST', body: b || {} })
 }
 
 export async function fetchExportBlob(url, opts = {}) {
