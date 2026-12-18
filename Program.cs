@@ -33,6 +33,11 @@ builder.Services.AddScoped<IHrService, HrService>();
 builder.Services.AddScoped<IHrExportService, HrExportService>();
 builder.Services.AddScoped<EmployeeSelfService>();
 builder.Services.AddScoped<HrOpsService>();
+builder.Services.AddScoped<BiPulseAlertService>();
+if (!builder.Environment.IsEnvironment("Testing"))
+{
+    builder.Services.AddHostedService<AlertEvaluationWorker>();
+}
 builder.Services.AddHttpClient();
 builder.Services.AddMiniHrVinaPlatform(conn);
 builder.Services.AddHrStatutoryEssSuite(conn);

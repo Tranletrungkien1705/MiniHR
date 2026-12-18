@@ -32,6 +32,9 @@ public class AppDbContext : DbContext
     public DbSet<ApprovalStepRecord> ApprovalStepRecords => Set<ApprovalStepRecord>();
     public DbSet<PayrollLockApproval> PayrollLockApprovals => Set<PayrollLockApproval>();
     public DbSet<SharedSnapshot> SharedSnapshots => Set<SharedSnapshot>();
+    public DbSet<ReportPulseSubscription> ReportPulseSubscriptions => Set<ReportPulseSubscription>();
+    public DbSet<ThresholdAlertRule> ThresholdAlertRules => Set<ThresholdAlertRule>();
+    public DbSet<AlertHistoryEvent> AlertHistoryEvents => Set<AlertHistoryEvent>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -250,6 +253,26 @@ public class AppDbContext : DbContext
         {
             e.HasIndex(x => x.Token).IsUnique();
             e.HasIndex(x => new { x.OrgId, x.ExpiresAtUtc });
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<ReportPulseSubscription>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.IsActive });
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<ThresholdAlertRule>(e =>
+        {
+            e.Property(x => x.ThresholdValue).HasPrecision(18, 2);
+            e.HasIndex(x => new { x.OrgId, x.MetricKey, x.IsActive });
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<AlertHistoryEvent>(e =>
+        {
+            e.Property(x => x.ThresholdValue).HasPrecision(18, 2);
+            e.Property(x => x.ObservedValue).HasPrecision(18, 2);
+            e.Property(x => x.BaselineValue).HasPrecision(18, 2);
+            e.HasIndex(x => new { x.OrgId, x.TriggeredAtUtc });
+            e.HasIndex(x => new { x.OrgId, x.RuleId });
             e.HasQueryFilter(x => x.OrgId == _orgId);
         });
     }

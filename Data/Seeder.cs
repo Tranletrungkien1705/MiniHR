@@ -649,6 +649,186 @@ public static class Seeder
             );
             await db.SaveChangesAsync();
         }
+
+        // 7. Scheduled BI Pulse Subscriptions, Threshold Alert Rules & Alert History
+        if (!await db.ReportPulseSubscriptions.IgnoreQueryFilters().AnyAsync(p => p.OrgId == orgId))
+        {
+            var nowUtc = DateTime.UtcNow;
+            db.ReportPulseSubscriptions.AddRange(
+                new ReportPulseSubscription
+                {
+                    OrgId = orgId,
+                    Name = "Pulse Tổng chi phí Nhân sự (CTC) Hàng tuần",
+                    PulseSchedule = "Weekly",
+                    ReportKey = "payroll_cost",
+                    CronExpr = "0 8 * * 1",
+                    Format = "PDF",
+                    ChannelsJson = "[\"Email\",\"InApp\"]",
+                    RecipientsJson = "[\"quan.tm@vinacore.vn\",\"huong.hl@vinacore.vn\"]",
+                    FiltersJson = "{\"tab\":\"ctc\"}",
+                    LastSentAtUtc = nowUtc.AddDays(-2),
+                    LastStatus = "Sent",
+                    IsActive = true,
+                    CreatedBy = "Hoàng Lan Hương",
+                    CreatedAtUtc = nowUtc.AddDays(-14),
+                    UpdatedAtUtc = nowUtc.AddDays(-2)
+                },
+                new ReportPulseSubscription
+                {
+                    OrgId = orgId,
+                    Name = "Pulse Đối soát BHXH D02-LT & Thuế TNCN Cuối tháng",
+                    PulseSchedule = "Monthly",
+                    ReportKey = "bhxh_pit",
+                    CronExpr = "0 9 25 * *",
+                    Format = "XLSX",
+                    ChannelsJson = "[\"Email\"]",
+                    RecipientsJson = "[\"cuong.lh@vinacore.vn\",\"nguyet.dtm@vinacore.vn\"]",
+                    FiltersJson = "{\"tab\":\"bhxh\"}",
+                    LastSentAtUtc = nowUtc.AddDays(-7),
+                    LastStatus = "Sent",
+                    IsActive = true,
+                    CreatedBy = "Lê Hoàng Cường",
+                    CreatedAtUtc = nowUtc.AddDays(-20),
+                    UpdatedAtUtc = nowUtc.AddDays(-7)
+                },
+                new ReportPulseSubscription
+                {
+                    OrgId = orgId,
+                    Name = "Pulse Chuyên cần & Làm thêm giờ Cuối ngày",
+                    PulseSchedule = "Daily",
+                    ReportKey = "attendance_ot",
+                    CronExpr = "30 17 * * 1-5",
+                    Format = "Summary",
+                    ChannelsJson = "[\"InApp\",\"Webhook\"]",
+                    RecipientsJson = "[\"thao.np@vinacore.vn\",\"ops-alerts@vinacore.vn\"]",
+                    FiltersJson = "{}",
+                    LastSentAtUtc = nowUtc.AddHours(-12),
+                    LastStatus = "Sent",
+                    IsActive = true,
+                    CreatedBy = "Ngô Phương Thảo",
+                    CreatedAtUtc = nowUtc.AddDays(-10),
+                    UpdatedAtUtc = nowUtc.AddHours(-12)
+                }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.ThresholdAlertRules.IgnoreQueryFilters().AnyAsync(r => r.OrgId == orgId))
+        {
+            var nowUtc = DateTime.UtcNow;
+            var rOt = new ThresholdAlertRule
+            {
+                OrgId = orgId,
+                Name = "Cảnh báo Tăng ca Vượt ngưỡng 35h/tháng",
+                MetricKey = "overtime_spike",
+                Operator = "gt",
+                ThresholdValue = 35m,
+                CooldownMinutes = 120,
+                Severity = "Critical",
+                ChannelsJson = "[\"InApp\",\"Email\"]",
+                RecipientsJson = "[\"huong.hl@vinacore.vn\",\"tung.dt@vinacore.vn\"]",
+                IsActive = true,
+                LastEvaluatedAtUtc = nowUtc.AddHours(-2),
+                LastTriggeredAtUtc = nowUtc.AddHours(-2),
+                CreatedBy = "Hoàng Lan Hương",
+                CreatedAtUtc = nowUtc.AddDays(-10),
+                UpdatedAtUtc = nowUtc.AddHours(-2)
+            };
+            var rAtt = new ThresholdAlertRule
+            {
+                OrgId = orgId,
+                Name = "Cảnh báo Sụt giảm Tỷ lệ Chuyên cần (< 85%)",
+                MetricKey = "attendance_drop",
+                Operator = "lt",
+                ThresholdValue = 85m,
+                CooldownMinutes = 240,
+                Severity = "Warning",
+                ChannelsJson = "[\"InApp\"]",
+                RecipientsJson = "[\"huong.hl@vinacore.vn\"]",
+                IsActive = true,
+                LastEvaluatedAtUtc = nowUtc.AddHours(-2),
+                CreatedBy = "Hoàng Lan Hương",
+                CreatedAtUtc = nowUtc.AddDays(-10),
+                UpdatedAtUtc = nowUtc.AddHours(-2)
+            };
+            var rTurn = new ThresholdAlertRule
+            {
+                OrgId = orgId,
+                Name = "Cảnh báo Tỷ lệ Nghỉ việc (> 10%)",
+                MetricKey = "turnover_rate",
+                Operator = "gt",
+                ThresholdValue = 10m,
+                CooldownMinutes = 1440,
+                Severity = "Warning",
+                ChannelsJson = "[\"Email\",\"InApp\"]",
+                RecipientsJson = "[\"quan.tm@vinacore.vn\",\"huong.hl@vinacore.vn\"]",
+                IsActive = true,
+                LastEvaluatedAtUtc = nowUtc.AddHours(-6),
+                CreatedBy = "Trịnh Minh Quân",
+                CreatedAtUtc = nowUtc.AddDays(-15),
+                UpdatedAtUtc = nowUtc.AddHours(-6)
+            };
+            var rPay = new ThresholdAlertRule
+            {
+                OrgId = orgId,
+                Name = "Cảnh báo Biến động Quỹ lương CTC (> 12%)",
+                MetricKey = "payroll_variance",
+                Operator = "pctChange",
+                ThresholdValue = 12m,
+                CooldownMinutes = 360,
+                Severity = "Critical",
+                ChannelsJson = "[\"Email\",\"InApp\",\"Webhook\"]",
+                RecipientsJson = "[\"quan.tm@vinacore.vn\",\"cuong.lh@vinacore.vn\"]",
+                IsActive = true,
+                LastEvaluatedAtUtc = nowUtc.AddHours(-3),
+                CreatedBy = "Lê Hoàng Cường",
+                CreatedAtUtc = nowUtc.AddDays(-12),
+                UpdatedAtUtc = nowUtc.AddHours(-3)
+            };
+            db.ThresholdAlertRules.AddRange(rOt, rAtt, rTurn, rPay);
+            await db.SaveChangesAsync();
+
+            if (!await db.AlertHistoryEvents.IgnoreQueryFilters().AnyAsync(e => e.OrgId == orgId))
+            {
+                db.AlertHistoryEvents.AddRange(
+                    new AlertHistoryEvent
+                    {
+                        OrgId = orgId,
+                        RuleId = rOt.Id,
+                        RuleName = rOt.Name,
+                        MetricKey = rOt.MetricKey,
+                        Operator = rOt.Operator,
+                        ThresholdValue = rOt.ThresholdValue,
+                        ObservedValue = 38.0m,
+                        BaselineValue = 20.0m,
+                        Severity = "Critical",
+                        Status = "Triggered",
+                        Message = "Phát hiện nhân sự NV0015 (Võ Văn Hậu) có tổng OT tháng đạt 38,0h vượt ngưỡng 35h (tiệm cận trần 40h/tháng).",
+                        PayloadJson = "{\"employeeCode\":\"NV0015\",\"period\":\"" + VnTime.CurrentPeriod + "\",\"hours\":38.0}",
+                        TriggeredAtUtc = nowUtc.AddHours(-2)
+                    },
+                    new AlertHistoryEvent
+                    {
+                        OrgId = orgId,
+                        RuleId = rPay.Id,
+                        RuleName = rPay.Name,
+                        MetricKey = rPay.MetricKey,
+                        Operator = rPay.Operator,
+                        ThresholdValue = rPay.ThresholdValue,
+                        ObservedValue = 14.25m,
+                        BaselineValue = 12.00m,
+                        Severity = "Info",
+                        Status = "Acknowledged",
+                        Message = "Biến động quỹ lương CTC tăng +14,25% so với kỳ trước do thưởng hoa hồng chiến dịch Mega Sale.",
+                        PayloadJson = "{\"period\":\"" + VnTime.CurrentPeriod + "\",\"variancePct\":14.25}",
+                        TriggeredAtUtc = nowUtc.AddDays(-3),
+                        AcknowledgedBy = "Lê Hoàng Cường",
+                        AcknowledgedAtUtc = nowUtc.AddDays(-2)
+                    }
+                );
+                await db.SaveChangesAsync();
+            }
+        }
     }
 
     public static PayrollLine ToPayrollLine(Guid orgId, Employee emp, PayrollCalcResult c) => new()
@@ -853,7 +1033,13 @@ public static class Seeder
             "CREATE TABLE IF NOT EXISTS minihr.\"PayrollLockApprovals\" (\"Id\" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"PayrollRunId\" integer NOT NULL, \"Period\" text NOT NULL DEFAULT '', \"Stage\" text NOT NULL DEFAULT 'Draft', \"IsImmutableLocked\" boolean NOT NULL DEFAULT false, \"LockHash\" text NULL, \"SubmittedBy\" text NULL, \"SubmittedAt\" timestamp NULL, \"HrApprovedBy\" text NULL, \"HrApprovedAt\" timestamp NULL, \"CfoApprovedBy\" text NULL, \"CfoApprovedAt\" timestamp NULL, \"DisbursedAt\" timestamp NULL, \"Notes\" text NULL, \"UpdatedAt\" timestamp NOT NULL DEFAULT now())",
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_PayrollLockApprovals_Org_Run\" ON minihr.\"PayrollLockApprovals\" (\"OrgId\", \"PayrollRunId\")",
             "CREATE TABLE IF NOT EXISTS minihr.\"SharedSnapshots\" (\"Id\" uuid PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"ViewId\" text NULL, \"Title\" text NOT NULL DEFAULT '', \"FiltersJson\" text NOT NULL DEFAULT '{}', \"PayloadJson\" text NOT NULL DEFAULT '{}', \"Token\" text NOT NULL DEFAULT '', \"CreatedBy\" text NOT NULL DEFAULT '', \"CreatedAtUtc\" timestamp NOT NULL DEFAULT now(), \"ExpiresAtUtc\" timestamp NOT NULL DEFAULT now(), \"ViewCount\" integer NOT NULL DEFAULT 0, \"IsRevoked\" boolean NOT NULL DEFAULT false)",
-            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_SharedSnapshots_Token\" ON minihr.\"SharedSnapshots\" (\"Token\")"
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_SharedSnapshots_Token\" ON minihr.\"SharedSnapshots\" (\"Token\")",
+            "CREATE TABLE IF NOT EXISTS minihr.\"ReportPulseSubscriptions\" (\"Id\" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"Name\" text NOT NULL DEFAULT '', \"PulseSchedule\" text NOT NULL DEFAULT 'Weekly', \"ReportKey\" text NOT NULL DEFAULT 'payroll_cost', \"CronExpr\" text NOT NULL DEFAULT '0 8 * * 1', \"Format\" text NOT NULL DEFAULT 'PDF', \"ChannelsJson\" text NOT NULL DEFAULT '[\"Email\",\"InApp\"]', \"RecipientsJson\" text NOT NULL DEFAULT '[]', \"FiltersJson\" text NOT NULL DEFAULT '{}', \"LastSentAtUtc\" timestamp NULL, \"LastStatus\" text NULL, \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedBy\" text NOT NULL DEFAULT '', \"CreatedAtUtc\" timestamp NOT NULL DEFAULT now(), \"UpdatedAtUtc\" timestamp NOT NULL DEFAULT now())",
+            "CREATE INDEX IF NOT EXISTS \"IX_ReportPulseSubscriptions_Org_Active\" ON minihr.\"ReportPulseSubscriptions\" (\"OrgId\", \"IsActive\")",
+            "CREATE TABLE IF NOT EXISTS minihr.\"ThresholdAlertRules\" (\"Id\" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"Name\" text NOT NULL DEFAULT '', \"MetricKey\" text NOT NULL DEFAULT 'overtime_spike', \"Operator\" text NOT NULL DEFAULT 'gt', \"ThresholdValue\" numeric(18,2) NOT NULL DEFAULT 0, \"CooldownMinutes\" integer NOT NULL DEFAULT 60, \"Severity\" text NOT NULL DEFAULT 'Warning', \"ChannelsJson\" text NOT NULL DEFAULT '[\"InApp\",\"Email\"]', \"RecipientsJson\" text NOT NULL DEFAULT '[]', \"IsActive\" boolean NOT NULL DEFAULT true, \"LastEvaluatedAtUtc\" timestamp NULL, \"LastTriggeredAtUtc\" timestamp NULL, \"CreatedBy\" text NOT NULL DEFAULT '', \"CreatedAtUtc\" timestamp NOT NULL DEFAULT now(), \"UpdatedAtUtc\" timestamp NOT NULL DEFAULT now())",
+            "CREATE INDEX IF NOT EXISTS \"IX_ThresholdAlertRules_Org_Metric_Active\" ON minihr.\"ThresholdAlertRules\" (\"OrgId\", \"MetricKey\", \"IsActive\")",
+            "CREATE TABLE IF NOT EXISTS minihr.\"AlertHistoryEvents\" (\"Id\" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"RuleId\" integer NULL, \"RuleName\" text NOT NULL DEFAULT '', \"MetricKey\" text NOT NULL DEFAULT '', \"Operator\" text NOT NULL DEFAULT 'gt', \"ThresholdValue\" numeric(18,2) NOT NULL DEFAULT 0, \"ObservedValue\" numeric(18,2) NOT NULL DEFAULT 0, \"BaselineValue\" numeric(18,2) NULL, \"Severity\" text NOT NULL DEFAULT 'Warning', \"Status\" text NOT NULL DEFAULT 'Triggered', \"Message\" text NOT NULL DEFAULT '', \"PayloadJson\" text NOT NULL DEFAULT '{}', \"TriggeredAtUtc\" timestamp NOT NULL DEFAULT now(), \"AcknowledgedBy\" text NULL, \"AcknowledgedAtUtc\" timestamp NULL)",
+            "CREATE INDEX IF NOT EXISTS \"IX_AlertHistoryEvents_Org_Triggered\" ON minihr.\"AlertHistoryEvents\" (\"OrgId\", \"TriggeredAtUtc\")"
         };
         foreach (var t in tables)
             sql.Add($"ALTER TABLE minihr.\"{t}\" ADD COLUMN IF NOT EXISTS \"OrgId\" uuid NOT NULL DEFAULT '{def}'");
@@ -905,7 +1091,10 @@ public static class Seeder
                 "CREATE TABLE IF NOT EXISTS \"AuditLogs\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"OrgId\" TEXT NOT NULL, \"Actor\" TEXT NOT NULL DEFAULT '', \"Action\" TEXT NOT NULL DEFAULT '', \"EntityName\" TEXT NOT NULL DEFAULT '', \"EntityId\" TEXT NOT NULL DEFAULT '', \"Summary\" TEXT NOT NULL DEFAULT '', \"CreatedAt\" TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS \"ApprovalStepRecords\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"OrgId\" TEXT NOT NULL, \"EntityType\" TEXT NOT NULL DEFAULT '', \"EntityId\" INTEGER NOT NULL DEFAULT 0, \"StepOrder\" INTEGER NOT NULL DEFAULT 1, \"StepName\" TEXT NOT NULL DEFAULT '', \"Decision\" TEXT NOT NULL DEFAULT '', \"Actor\" TEXT NOT NULL DEFAULT '', \"ActorRole\" TEXT NOT NULL DEFAULT '', \"Comment\" TEXT NULL, \"CreatedAt\" TEXT NOT NULL)",
                 "CREATE TABLE IF NOT EXISTS \"PayrollLockApprovals\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"OrgId\" TEXT NOT NULL, \"PayrollRunId\" INTEGER NOT NULL, \"Period\" TEXT NOT NULL DEFAULT '', \"Stage\" TEXT NOT NULL DEFAULT 'Draft', \"IsImmutableLocked\" INTEGER NOT NULL DEFAULT 0, \"LockHash\" TEXT NULL, \"SubmittedBy\" TEXT NULL, \"SubmittedAt\" TEXT NULL, \"HrApprovedBy\" TEXT NULL, \"HrApprovedAt\" TEXT NULL, \"CfoApprovedBy\" TEXT NULL, \"CfoApprovedAt\" TEXT NULL, \"DisbursedAt\" TEXT NULL, \"Notes\" TEXT NULL, \"UpdatedAt\" TEXT NOT NULL)",
-                "CREATE TABLE IF NOT EXISTS \"SharedSnapshots\" (\"Id\" TEXT PRIMARY KEY, \"OrgId\" TEXT NOT NULL, \"ViewId\" TEXT NULL, \"Title\" TEXT NOT NULL DEFAULT '', \"FiltersJson\" TEXT NOT NULL DEFAULT '{}', \"PayloadJson\" TEXT NOT NULL DEFAULT '{}', \"Token\" TEXT NOT NULL DEFAULT '', \"CreatedBy\" TEXT NOT NULL DEFAULT '', \"CreatedAtUtc\" TEXT NOT NULL, \"ExpiresAtUtc\" TEXT NOT NULL, \"ViewCount\" INTEGER NOT NULL DEFAULT 0, \"IsRevoked\" INTEGER NOT NULL DEFAULT 0)"
+                "CREATE TABLE IF NOT EXISTS \"SharedSnapshots\" (\"Id\" TEXT PRIMARY KEY, \"OrgId\" TEXT NOT NULL, \"ViewId\" TEXT NULL, \"Title\" text NOT NULL DEFAULT '', \"FiltersJson\" TEXT NOT NULL DEFAULT '{}', \"PayloadJson\" TEXT NOT NULL DEFAULT '{}', \"Token\" TEXT NOT NULL DEFAULT '', \"CreatedBy\" TEXT NOT NULL DEFAULT '', \"CreatedAtUtc\" TEXT NOT NULL, \"ExpiresAtUtc\" TEXT NOT NULL, \"ViewCount\" INTEGER NOT NULL DEFAULT 0, \"IsRevoked\" INTEGER NOT NULL DEFAULT 0)",
+                "CREATE TABLE IF NOT EXISTS \"ReportPulseSubscriptions\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"OrgId\" TEXT NOT NULL, \"Name\" TEXT NOT NULL DEFAULT '', \"PulseSchedule\" TEXT NOT NULL DEFAULT 'Weekly', \"ReportKey\" TEXT NOT NULL DEFAULT 'payroll_cost', \"CronExpr\" TEXT NOT NULL DEFAULT '0 8 * * 1', \"Format\" TEXT NOT NULL DEFAULT 'PDF', \"ChannelsJson\" TEXT NOT NULL DEFAULT '[\"Email\",\"InApp\"]', \"RecipientsJson\" TEXT NOT NULL DEFAULT '[]', \"FiltersJson\" TEXT NOT NULL DEFAULT '{}', \"LastSentAtUtc\" TEXT NULL, \"LastStatus\" TEXT NULL, \"IsActive\" INTEGER NOT NULL DEFAULT 1, \"CreatedBy\" TEXT NOT NULL DEFAULT '', \"CreatedAtUtc\" TEXT NOT NULL, \"UpdatedAtUtc\" TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS \"ThresholdAlertRules\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"OrgId\" TEXT NOT NULL, \"Name\" TEXT NOT NULL DEFAULT '', \"MetricKey\" TEXT NOT NULL DEFAULT 'overtime_spike', \"Operator\" TEXT NOT NULL DEFAULT 'gt', \"ThresholdValue\" NUMERIC NOT NULL DEFAULT 0, \"CooldownMinutes\" INTEGER NOT NULL DEFAULT 60, \"Severity\" TEXT NOT NULL DEFAULT 'Warning', \"ChannelsJson\" TEXT NOT NULL DEFAULT '[\"InApp\",\"Email\"]', \"RecipientsJson\" TEXT NOT NULL DEFAULT '[]', \"IsActive\" INTEGER NOT NULL DEFAULT 1, \"LastEvaluatedAtUtc\" TEXT NULL, \"LastTriggeredAtUtc\" TEXT NULL, \"CreatedBy\" TEXT NOT NULL DEFAULT '', \"CreatedAtUtc\" TEXT NOT NULL, \"UpdatedAtUtc\" TEXT NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS \"AlertHistoryEvents\" (\"Id\" INTEGER PRIMARY KEY AUTOINCREMENT, \"OrgId\" TEXT NOT NULL, \"RuleId\" INTEGER NULL, \"RuleName\" TEXT NOT NULL DEFAULT '', \"MetricKey\" TEXT NOT NULL DEFAULT '', \"Operator\" TEXT NOT NULL DEFAULT 'gt', \"ThresholdValue\" NUMERIC NOT NULL DEFAULT 0, \"ObservedValue\" NUMERIC NOT NULL DEFAULT 0, \"BaselineValue\" NUMERIC NULL, \"Severity\" TEXT NOT NULL DEFAULT 'Warning', \"Status\" TEXT NOT NULL DEFAULT 'Triggered', \"Message\" TEXT NOT NULL DEFAULT '', \"PayloadJson\" TEXT NOT NULL DEFAULT '{}', \"TriggeredAtUtc\" TEXT NOT NULL, \"AcknowledgedBy\" TEXT NULL, \"AcknowledgedAtUtc\" TEXT NULL)"
             };
             foreach (var ddl in tableCreates)
             {

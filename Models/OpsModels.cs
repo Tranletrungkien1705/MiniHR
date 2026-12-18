@@ -85,3 +85,66 @@ public sealed record ShiftConflictResult(
     List<ShiftConflictDetail> Conflicts,
     List<int> ConflictingLeaveIds
 );
+
+/// <summary>Đăng ký gửi báo cáo BI định kỳ (Scheduled Pulse Digest).</summary>
+public class ReportPulseSubscription : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Name { get; set; } = "";
+    public string PulseSchedule { get; set; } = "Weekly"; // Daily | Weekly | Monthly | Custom
+    public string ReportKey { get; set; } = "payroll_cost"; // payroll_cost | bhxh_pit | attendance_ot | hr_overview
+    public string CronExpr { get; set; } = "0 8 * * 1";
+    public string Format { get; set; } = "PDF"; // PDF | XLSX | Summary
+    public string ChannelsJson { get; set; } = "[\"Email\",\"InApp\"]";
+    public string RecipientsJson { get; set; } = "[]";
+    public string FiltersJson { get; set; } = "{}";
+    public DateTime? LastSentAtUtc { get; set; }
+    public string? LastStatus { get; set; }
+    public bool IsActive { get; set; } = true;
+    public string CreatedBy { get; set; } = "HR Operator";
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>Quy tắc cảnh báo ngưỡng KPI nhân sự & bảng lương.</summary>
+public class ThresholdAlertRule : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Name { get; set; } = "";
+    public string MetricKey { get; set; } = "overtime_spike"; // overtime_spike | attendance_drop | turnover_rate | payroll_variance
+    public string Operator { get; set; } = "gt"; // gt | lt | pctChange
+    public decimal ThresholdValue { get; set; }
+    public int CooldownMinutes { get; set; } = 60;
+    public string Severity { get; set; } = "Warning"; // Info | Warning | Critical
+    public string ChannelsJson { get; set; } = "[\"InApp\",\"Email\"]";
+    public string RecipientsJson { get; set; } = "[]";
+    public bool IsActive { get; set; } = true;
+    public DateTime? LastEvaluatedAtUtc { get; set; }
+    public DateTime? LastTriggeredAtUtc { get; set; }
+    public string CreatedBy { get; set; } = "HR Operator";
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>Lịch sử sự kiện cảnh báo ngưỡng đã kích hoạt.</summary>
+public class AlertHistoryEvent : IOrgOwned
+{
+    public int Id { get; set; }
+    public Guid OrgId { get; set; }
+    public int? RuleId { get; set; }
+    public string RuleName { get; set; } = "";
+    public string MetricKey { get; set; } = "";
+    public string Operator { get; set; } = "gt";
+    public decimal ThresholdValue { get; set; }
+    public decimal ObservedValue { get; set; }
+    public decimal? BaselineValue { get; set; }
+    public string Severity { get; set; } = "Warning"; // Info | Warning | Critical
+    public string Status { get; set; } = "Triggered"; // Triggered | Acknowledged | Resolved
+    public string Message { get; set; } = "";
+    public string PayloadJson { get; set; } = "{}";
+    public DateTime TriggeredAtUtc { get; set; } = DateTime.UtcNow;
+    public string? AcknowledgedBy { get; set; }
+    public DateTime? AcknowledgedAtUtc { get; set; }
+}

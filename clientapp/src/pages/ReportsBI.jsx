@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { api, downloadExport, exportCurrentTable, fmtDate, fmtMoney } from '../api'
 import { Badge, DataTablePager, DetailDrawer, EnterpriseDonutChart, Field, Flash, HorizontalBarChart, Icon, Modal } from '../components/EnterprisePrimitives'
 import { VinaSavedViewsBar, useVinaPageExport } from '../vinacore-ui/index.js'
+import { PulseSubscriptionsPage, SubscribePulseModal } from './PulseSubscriptionsPage'
 
 function DrilldownDrawer({ query, period, onClose, onNavigateEmployee }) {
   const [data, setData] = useState(null)
@@ -205,6 +206,7 @@ export function ReportsBI({ initialTab = 'ctc' }) {
   const [snapshotMeta, setSnapshotMeta] = useState(null)
   const [drillQuery, setDrillQuery] = useState(null)
   const [shareOpen, setShareOpen] = useState(false)
+  const [pulseOpen, setPulseOpen] = useState(false)
   const [audits, setAudits] = useState([])
   const [auditTotal, setAuditTotal] = useState(0)
   const [auditPage, setAuditPage] = useState(1)
@@ -329,6 +331,7 @@ export function ReportsBI({ initialTab = 'ctc' }) {
         {!snapshotMeta && (
           <>
             <input type="month" value={period} onChange={e => { setPeriod(e.target.value); load(e.target.value) }} style={{ maxWidth: 155 }} />
+            <button type="button" className="btn ghost sm" onClick={() => setPulseOpen(true)}>Lên lịch gửi báo cáo (Pulse)</button>
             <button type="button" className="btn ghost sm" onClick={() => setShareOpen(true)}>Chia sẻ Snapshot</button>
           </>
         )}
@@ -368,6 +371,9 @@ export function ReportsBI({ initialTab = 'ctc' }) {
         <button type="button" className={`hr-tab ${tab === 'ctc' ? 'active' : ''}`} onClick={() => setTab('ctc')}>Chi phí CTC &amp; Biến động</button>
         <button type="button" className={`hr-tab ${tab === 'bhxh' ? 'active' : ''}`} onClick={() => setTab('bhxh')}>BHXH D02-LT &amp; Thuế TNCN (05/KK)</button>
         <button type="button" className={`hr-tab ${tab === 'audit' ? 'active' : ''}`} onClick={() => setTab('audit')}>Nhật ký Kiểm toán ({auditTotal})</button>
+        {!snapshotMeta && (
+          <button type="button" className={`hr-tab ${tab === 'pulses' ? 'active' : ''}`} onClick={() => setTab('pulses')}>Pulse &amp; Cảnh báo Ngưỡng</button>
+        )}
       </div>
 
       <Flash msg={msg} onClose={() => setMsg(null)} />
@@ -586,6 +592,10 @@ export function ReportsBI({ initialTab = 'ctc' }) {
         </div>
       )}
 
+      {tab === 'pulses' && !snapshotMeta && (
+        <PulseSubscriptionsPage embedded={true} />
+      )}
+
       <DrilldownDrawer
         query={drillQuery}
         period={activePeriod}
@@ -597,6 +607,14 @@ export function ReportsBI({ initialTab = 'ctc' }) {
         onClose={() => setShareOpen(false)}
         period={activePeriod}
         tab={tab}
+      />
+      <SubscribePulseModal
+        open={pulseOpen}
+        onClose={() => setPulseOpen(false)}
+        defaultReportKey={tab === 'bhxh' ? 'bhxh_pit' : 'payroll_cost'}
+        onSaved={(saved) => {
+          setMsg({ ok: true, text: `Đã lên lịch gửi báo cáo Pulse "${saved.name}". Xem chi tiết tại mục Pulse & Cảnh báo Ngưỡng.` })
+        }}
       />
     </>
   )

@@ -14,6 +14,7 @@ namespace MiniHR.Controllers;
 [Produces("application/json")]
 public class HrOpsController(
     HrOpsService ops,
+    BiPulseAlertService biPulse,
     EmployeeSelfService ess,
     IHrService hrSvc,
     ICache cache,
@@ -218,6 +219,106 @@ public class HrOpsController(
     {
         var (code, body) = await ops.GetBiSnapshotByTokenAsync(token, ct);
         return StatusCode(code, body);
+    }
+
+    // ── Scheduled BI Report Pulses & Threshold Alert Rules ──
+    [HttpGet("bi/pulses")]
+    public async Task<IActionResult> ListBiPulses(CancellationToken ct)
+        => Ok(await biPulse.ListPulsesAsync(ct));
+
+    [HttpPost("bi/pulses")]
+    public async Task<IActionResult> CreateBiPulse([FromBody] PulseUpsertReq req, CancellationToken ct)
+    {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B", "CFO") is { } deny) return deny;
+        var (actor, _) = ResolveActorInfo();
+        var (code, body) = await biPulse.CreatePulseAsync(req, actor, ct);
+        return StatusCode(code, body);
+    }
+
+    [HttpPut("bi/pulses/{id:int}")]
+    public async Task<IActionResult> UpdateBiPulse(int id, [FromBody] PulseUpsertReq req, CancellationToken ct)
+    {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B", "CFO") is { } deny) return deny;
+        var (actor, _) = ResolveActorInfo();
+        var (code, body) = await biPulse.UpdatePulseAsync(id, req, actor, ct);
+        return StatusCode(code, body);
+    }
+
+    [HttpDelete("bi/pulses/{id:int}")]
+    public async Task<IActionResult> DeleteBiPulse(int id, CancellationToken ct)
+    {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B", "CFO") is { } deny) return deny;
+        var (actor, _) = ResolveActorInfo();
+        var (code, body) = await biPulse.DeletePulseAsync(id, actor, ct);
+        return StatusCode(code, body);
+    }
+
+    [HttpPost("bi/pulses/{id:int}/send-test")]
+    public async Task<IActionResult> SendTestBiPulse(int id, CancellationToken ct)
+    {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B", "CFO") is { } deny) return deny;
+        var (actor, _) = ResolveActorInfo();
+        var (code, body) = await biPulse.SendTestPulseAsync(id, actor, ct);
+        return StatusCode(code, body);
+    }
+
+    [HttpGet("bi/alert-rules")]
+    public async Task<IActionResult> ListAlertRules(CancellationToken ct)
+        => Ok(await biPulse.ListAlertRulesAsync(ct));
+
+    [HttpPost("bi/alert-rules")]
+    public async Task<IActionResult> CreateAlertRule([FromBody] AlertRuleUpsertReq req, CancellationToken ct)
+    {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B", "CFO") is { } deny) return deny;
+        var (actor, _) = ResolveActorInfo();
+        var (code, body) = await biPulse.CreateAlertRuleAsync(req, actor, ct);
+        return StatusCode(code, body);
+    }
+
+    [HttpPut("bi/alert-rules/{id:int}")]
+    public async Task<IActionResult> UpdateAlertRule(int id, [FromBody] AlertRuleUpsertReq req, CancellationToken ct)
+    {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B", "CFO") is { } deny) return deny;
+        var (actor, _) = ResolveActorInfo();
+        var (code, body) = await biPulse.UpdateAlertRuleAsync(id, req, actor, ct);
+        return StatusCode(code, body);
+    }
+
+    [HttpDelete("bi/alert-rules/{id:int}")]
+    public async Task<IActionResult> DeleteAlertRule(int id, CancellationToken ct)
+    {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B", "CFO") is { } deny) return deny;
+        var (actor, _) = ResolveActorInfo();
+        var (code, body) = await biPulse.DeleteAlertRuleAsync(id, actor, ct);
+        return StatusCode(code, body);
+    }
+
+    [HttpGet("bi/alert-rules/events")]
+    public async Task<IActionResult> ListAlertEvents(
+        [FromQuery] int? ruleId = null,
+        [FromQuery] string? severity = null,
+        [FromQuery] string? status = null,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 15,
+        CancellationToken ct = default)
+        => Ok(await biPulse.ListAlertEventsAsync(ruleId, severity, status, page, pageSize, ct));
+
+    [HttpPost("bi/alert-rules/events/{eventId:int}/acknowledge")]
+    public async Task<IActionResult> AcknowledgeAlertEvent(int eventId, CancellationToken ct)
+    {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B", "CFO") is { } deny) return deny;
+        var (actor, _) = ResolveActorInfo();
+        var (code, body) = await biPulse.AcknowledgeAlertEventAsync(eventId, actor, ct);
+        return StatusCode(code, body);
+    }
+
+    [HttpPost("bi/alert-rules/evaluate-now")]
+    public async Task<IActionResult> EvaluateAlertRulesNow([FromBody] EvaluateNowReq? req, CancellationToken ct)
+    {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B", "CFO") is { } deny) return deny;
+        var (actor, _) = ResolveActorInfo();
+        var res = await biPulse.EvaluateAlertRulesAsync(req?.Force ?? false, req?.RuleId, actor, ct);
+        return Ok(res);
     }
 }
 

@@ -8,6 +8,7 @@ import { Commissions, Payrolls } from './pages/PayrollAndCommissions'
 import { EmployeeDetailPage } from './pages/EmployeeDetailPage'
 import { PayrollDetailPage } from './pages/PayrollDetailPage'
 import { ReportsBI } from './pages/ReportsBI'
+import { PulseSubscriptionsPage } from './pages/PulseSubscriptionsPage'
 import { ChecklistsPage, PerformanceOKR, RecruitmentATS } from './pages/RecruitmentAndPerformance'
 import { EssPortalPage } from './pages/EssPortalPage'
 const HrComplianceEssPage = lazy(() => import('./pages/HrComplianceEssPage').then(m => ({ default: m.HrComplianceEssPage })))
@@ -65,7 +66,8 @@ const MODULES = [
     items: [
       { to: '/', label: 'Tổng quan nhân sự', icon: 'dashboard', end: true },
       { to: '/reports', label: 'Báo cáo & Chi phí nhân sự', icon: 'chart', end: true },
-      { to: '/reports/bhxh-pit', label: 'Báo cáo bảo hiểm & Thuế TNCN', icon: 'finance' }
+      { to: '/reports/bhxh-pit', label: 'Báo cáo bảo hiểm & Thuế TNCN', icon: 'finance' },
+      { to: '/bi-pulses', label: 'Lịch Pulse & Cảnh báo KPI', icon: 'clock' }
     ]
   },
   {
@@ -871,6 +873,7 @@ export default function App() {
           <Route index element={<Dashboard />} />
           <Route path="reports" element={<ReportsBI />} />
           <Route path="reports/bhxh-pit" element={<ReportsBI initialTab="bhxh" />} />
+          <Route path="bi-pulses" element={<PulseSubscriptionsPage />} />
           <Route path="recruitment" element={<RecruitmentATS />} />
           <Route path="checklists" element={<ChecklistsPage />} />
           <Route path="performance" element={<PerformanceOKR />} />

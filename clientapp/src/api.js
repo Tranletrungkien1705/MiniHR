@@ -172,7 +172,21 @@ export const api = {
   essFileMyLeave: (b) => req('/hr/ess/my-leave-requests', { method: 'POST', body: b }),
   biDrilldown: (params) => req(`/bi/drilldown${qs(params)}`),
   createBiSnapshot: (b) => req('/bi/snapshots', { method: 'POST', body: b }),
-  getBiSnapshot: (token) => req(`/bi/snapshots/${encodeURIComponent(token)}`)
+  getBiSnapshot: (token) => req(`/bi/snapshots/${encodeURIComponent(token)}`),
+
+  // Scheduled BI Pulses & Threshold Alert Rules
+  biPulses: () => req('/bi/pulses'),
+  createBiPulse: (b) => req('/bi/pulses', { method: 'POST', body: b }),
+  updateBiPulse: (id, b) => req(`/bi/pulses/${id}`, { method: 'PUT', body: b }),
+  deleteBiPulse: (id) => req(`/bi/pulses/${id}`, { method: 'DELETE' }),
+  sendTestBiPulse: (id) => req(`/bi/pulses/${id}/send-test`, { method: 'POST' }),
+  biAlertRules: () => req('/bi/alert-rules'),
+  createBiAlertRule: (b) => req('/bi/alert-rules', { method: 'POST', body: b }),
+  updateBiAlertRule: (id, b) => req(`/bi/alert-rules/${id}`, { method: 'PUT', body: b }),
+  deleteBiAlertRule: (id) => req(`/bi/alert-rules/${id}`, { method: 'DELETE' }),
+  biAlertEvents: (params) => req(`/bi/alert-rules/events${qs(params)}`),
+  acknowledgeBiAlertEvent: (id) => req(`/bi/alert-rules/events/${id}/acknowledge`, { method: 'POST' }),
+  evaluateBiAlertsNow: (b) => req('/bi/alert-rules/evaluate-now', { method: 'POST', body: b || {} })
 }
 
 export async function fetchExportBlob(url, opts = {}) {
