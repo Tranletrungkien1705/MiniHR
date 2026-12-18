@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Globalization;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -38,6 +39,7 @@ public static class HrStatutoryEssServiceExtensions
 
         group.MapPut("/statutory-params", async (HttpContext http, HrStatutoryEssStore store, UpdateStatutoryParamsDto dto, CancellationToken ct) =>
         {
+            if (EnforcePrivilegedRole(http, "Admin", "HR", "C&B", "CFO") is { } deny) return deny;
             if (dto.ReferenceSalary <= 0 || dto.BhxhCapMultiplier <= 0)
                 return Results.BadRequest(new { error = "INVALID_PARAMS", message = "Mức tham chiếu và hệ số trần phải lớn hơn 0." });
             if (dto.MinWageRegion1 <= 0 || dto.MinWageRegion2 <= 0 || dto.MinWageRegion3 <= 0 || dto.MinWageRegion4 <= 0)
@@ -99,7 +101,8 @@ public static class HrStatutoryEssServiceExtensions
 
         group.MapPost("/payroll-locks/{id}/approve-step", async (HttpContext http, HrStatutoryEssStore store, string id, ApprovePayrollStepDto? dto, CancellationToken ct) =>
         {
-            var actor = !string.IsNullOrWhiteSpace(dto?.ActorName) ? dto!.ActorName!.Trim() : ResolveActor(http);
+            if (EnforcePrivilegedRole(http, "Admin", "HR", "C&B", "CFO") is { } deny) return deny;
+            var actor = ResolveActor(http);
             var (statusCode, error, updated, latestDiff) = await store.AdvancePayrollLockStepAsync(id, actor, dto?.Note, ct);
             if (statusCode == StatusCodes.Status404NotFound)
                 return Results.NotFound(new { error = "NOT_FOUND", message = error });
@@ -135,12 +138,29 @@ public static class HrStatutoryEssServiceExtensions
 
         group.MapPost("/pit-05qtt/batch-issue-cert", async (HttpContext http, HrStatutoryEssStore store, BatchIssuePitCertDto? dto, CancellationToken ct) =>
         {
+            if (EnforcePrivilegedRole(http, "Admin", "HR", "C&B", "CFO") is { } deny) return deny;
             var actor = ResolveActor(http);
             var res = await store.BatchIssuePitCertsAsync(dto?.Ids, dto?.TaxYear ?? 2026, dto?.Symbol, actor, ct);
             return Results.Ok(res);
         });
 
         return group;
+    }
+
+    private static IResult? EnforcePrivilegedRole(HttpContext http, params string[] allowedRoles)
+    {
+        var user = http.User;
+        if (user?.Identity?.IsAuthenticated != true) return Results.Unauthorized();
+        if (string.Equals(user.Identity.AuthenticationType, "ApiKey", StringComparison.Ordinal)) return null;
+        var roles = user.Claims
+            .Where(c => c.Type == "role" || c.Type == ClaimTypes.Role)
+            .Select(c => c.Value)
+            .Where(v => !string.IsNullOrWhiteSpace(v))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (roles.Contains("Guest")) return Results.Forbid();
+        if (roles.Count > 0 && !allowedRoles.Any(r => roles.Contains(r)))
+            return Results.Forbid();
+        return null;
     }
 
     private static string ResolveActor(HttpContext http)

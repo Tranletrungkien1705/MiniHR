@@ -141,6 +141,7 @@ function ShellLayout({ externalRefresh = 0 }) {
   }, [session?.ssoLoginUrl])
 
   const loggingOut = useRef(false)
+  const [loggedOut, setLoggedOut] = useState(false)
 
   useEffect(() => {
     if (!ssoError) return
@@ -204,6 +205,7 @@ function ShellLayout({ externalRefresh = 0 }) {
     } catch { /* ignore */ }
     setSession(prev => ({ ...prev, authenticated: false, name: null, email: null, tenant: null, roles: [] }))
     if (ssoLogoutUrl) window.location.assign(ssoLogoutUrl)
+    else setLoggedOut(true)
   }
 
   const handlePageExport = async (kind) => {
@@ -274,7 +276,7 @@ function ShellLayout({ externalRefresh = 0 }) {
     return () => window.removeEventListener('keydown', h)
   }, [])
 
-  if (!session.checked || (!session.authenticated && (!ssoError || ssoRetrying))) {
+  if (!session.checked || (!session.authenticated && !loggedOut && (!ssoError || ssoRetrying))) {
     return (
       <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', color: '#e2e8f0', padding: 24, textAlign: 'center', fontSize: 15, fontWeight: 600 }}>
         Đang đồng bộ phiên đăng nhập tập trung MiniSSO...
@@ -287,7 +289,11 @@ function ShellLayout({ externalRefresh = 0 }) {
       <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', padding: 24 }}>
         <div style={{ background: '#fff', borderRadius: 14, padding: '28px 26px', width: 'min(420px, 100%)', textAlign: 'center', boxShadow: '0 20px 44px -12px rgba(0,0,0,0.5)' }}>
           <h2 style={{ margin: '0 0 8px' }}>MiniHR</h2>
-          <p className="muted" style={{ margin: '0 0 16px' }}>Phiên đăng nhập MiniSSO chưa hợp lệ ({ssoError}). Vui lòng đăng nhập lại.</p>
+          <p className="muted" style={{ margin: '0 0 16px' }}>
+            {loggedOut
+              ? 'Bạn đã đăng xuất khỏi MiniHR. Vui lòng đăng nhập lại qua MiniSSO.'
+              : `Phiên đăng nhập MiniSSO chưa hợp lệ (${ssoError}). Vui lòng đăng nhập lại.`}
+          </p>
           <button type="button" className="btn" style={{ width: '100%' }} onClick={startSsoLogin}>Đăng nhập qua MiniSSO</button>
         </div>
       </div>

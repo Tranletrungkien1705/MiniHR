@@ -456,6 +456,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPut("employees/{id:int}")]
     public async Task<IActionResult> UpdateEmployee(int id, [FromBody] EmpUpdateReq r)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager") is { } deny) return deny;
         var e = await svc.UpdateEmployeeFullAsync(id, r.FullName, r.Position, r.DepartmentId, r.Phone, r.Email,
             r.BaseSalary, r.InsuranceSalary, r.WageRegion, r.DependentsCount,
             r.MealAllowance, r.TransportAllowance, r.PhoneAllowance, r.ResponsibilityAllowance,
@@ -735,6 +736,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("commissions/{id:int}/approve")]
     public async Task<IActionResult> ApproveCommission(int id, [FromBody] ApproveReq r)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B") is { } deny) return deny;
         var (ok, msg) = await svc.ApproveCommissionAsync(id, r.Approve, r.ApproverName, r.Note);
         if (ok) await cache.RemoveByPrefixAsync("hr:");
         return ok ? Ok(new { ok, msg }) : BadRequest(new { error = msg });
