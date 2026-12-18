@@ -1332,18 +1332,25 @@ public sealed class HrStatutoryEssStore : IAsyncDisposable
             try
             {
                 await using var cmd = conn.CreateCommand();
-                var notDeletedFilter = _pool.IsPostgreSql
-                    ? """COALESCE(e."IsDeleted", FALSE) = FALSE"""
-                    : """COALESCE(e."IsDeleted", 0) = 0""";
-                cmd.CommandText = $"""
-                    SELECT e."Code", e."FullName",
-                           COALESCE(d."Name", 'Nhân sự & Vận hành') AS "DeptName",
-                           COALESCE(e."Position", 'Nhân viên') AS "PosName"
-                    FROM "Employees" e
-                    LEFT JOIN "Departments" d ON e."DepartmentId" = d."Id"
-                    WHERE {notDeletedFilter}
-                    ORDER BY e."Code";
-                    """;
+                cmd.CommandText = _pool.IsPostgreSql
+                    ? """
+                        SELECT e."Code", e."FullName",
+                               COALESCE(d."Name", 'Nhân sự & Vận hành') AS "DeptName",
+                               COALESCE(e."Position", 'Nhân viên') AS "PosName"
+                        FROM "Employees" e
+                        LEFT JOIN "Departments" d ON e."DepartmentId" = d."Id"
+                        WHERE COALESCE(e."IsDeleted", FALSE) = FALSE
+                        ORDER BY e."Code";
+                        """
+                    : """
+                        SELECT e."Code", e."FullName",
+                               COALESCE(d."Name", 'Nhân sự & Vận hành') AS "DeptName",
+                               COALESCE(e."Position", 'Nhân viên') AS "PosName"
+                        FROM "Employees" e
+                        LEFT JOIN "Departments" d ON e."DepartmentId" = d."Id"
+                        WHERE COALESCE(e."IsDeleted", 0) = 0
+                        ORDER BY e."Code";
+                        """;
                 await using var rd = await cmd.ExecuteReaderAsync(ct);
                 var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 while (await rd.ReadAsync(ct))
@@ -1512,22 +1519,33 @@ public sealed class HrStatutoryEssStore : IAsyncDisposable
             try
             {
                 await using var cmd = conn.CreateCommand();
-                var notDeletedFilter = _pool.IsPostgreSql
-                    ? """COALESCE(e."IsDeleted", FALSE) = FALSE"""
-                    : """COALESCE(e."IsDeleted", 0) = 0""";
-                cmd.CommandText = $"""
-                    SELECT e."Code", e."FullName",
-                           COALESCE(d."Name", 'Nhân sự & Vận hành') AS "DeptName",
-                           COALESCE(e."Position", 'Nhân viên') AS "PosName",
-                           e."TaxCode", e."SocialInsNo", e."WageRegion", e."DependentsCount",
-                           e."BaseSalary", e."MealAllowance", e."TransportAllowance",
-                           e."PhoneAllowance", e."ResponsibilityAllowance",
-                           e."BankName", e."BankAccountNo"
-                    FROM "Employees" e
-                    LEFT JOIN "Departments" d ON e."DepartmentId" = d."Id"
-                    WHERE LOWER(e."Code") = LOWER(@code) AND {notDeletedFilter}
-                    LIMIT 1;
-                    """;
+                cmd.CommandText = _pool.IsPostgreSql
+                    ? """
+                        SELECT e."Code", e."FullName",
+                               COALESCE(d."Name", 'Nhân sự & Vận hành') AS "DeptName",
+                               COALESCE(e."Position", 'Nhân viên') AS "PosName",
+                               e."TaxCode", e."SocialInsNo", e."WageRegion", e."DependentsCount",
+                               e."BaseSalary", e."MealAllowance", e."TransportAllowance",
+                               e."PhoneAllowance", e."ResponsibilityAllowance",
+                               e."BankName", e."BankAccountNo"
+                        FROM "Employees" e
+                        LEFT JOIN "Departments" d ON e."DepartmentId" = d."Id"
+                        WHERE LOWER(e."Code") = LOWER(@code) AND COALESCE(e."IsDeleted", FALSE) = FALSE
+                        LIMIT 1;
+                        """
+                    : """
+                        SELECT e."Code", e."FullName",
+                               COALESCE(d."Name", 'Nhân sự & Vận hành') AS "DeptName",
+                               COALESCE(e."Position", 'Nhân viên') AS "PosName",
+                               e."TaxCode", e."SocialInsNo", e."WageRegion", e."DependentsCount",
+                               e."BaseSalary", e."MealAllowance", e."TransportAllowance",
+                               e."PhoneAllowance", e."ResponsibilityAllowance",
+                               e."BankName", e."BankAccountNo"
+                        FROM "Employees" e
+                        LEFT JOIN "Departments" d ON e."DepartmentId" = d."Id"
+                        WHERE LOWER(e."Code") = LOWER(@code) AND COALESCE(e."IsDeleted", 0) = 0
+                        LIMIT 1;
+                        """;
                 VinaDbUtil.AddParameter(cmd, "@code", employeeCode.Trim());
                 await using var rd = await cmd.ExecuteReaderAsync(ct);
                 if (!await rd.ReadAsync(ct)) return null;
