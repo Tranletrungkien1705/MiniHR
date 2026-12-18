@@ -680,6 +680,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("commission-policies")]
     public async Task<IActionResult> SaveCommissionPolicy([FromBody] CommissionPolicyReq r)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "C&B") is { } deny) return deny;
         if (string.IsNullOrWhiteSpace(r.Name)) return BadRequest(new { error = "Cần tên chính sách." });
         var id = await svc.SaveCommissionPolicyAsync(new CommissionPolicy
         {
@@ -726,6 +727,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("commissions")]
     public async Task<IActionResult> CreateCommission([FromBody] CommissionReq r)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B") is { } deny) return deny;
         var (ok, msg, id, rec) = await svc.CreateCommissionAsync(r.EmployeeId, r.Period ?? VnTime.CurrentPeriod, (CommissionMode)r.Mode,
             r.PolicyId, r.GrossOrHours, r.ReturnsOrRate, r.TargetOrQuality, r.Comebacks, r.Adjustment, r.Note);
         if (ok) await cache.RemoveByPrefixAsync("hr:");
@@ -735,6 +737,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPut("commissions/{id:int}")]
     public async Task<IActionResult> UpdateCommission(int id, [FromBody] CommissionReq r)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B") is { } deny) return deny;
         var (ok, msg, rec) = await svc.UpdateCommissionAsync(id, r.GrossOrHours, r.ReturnsOrRate, r.TargetOrQuality, r.Comebacks, r.Adjustment, r.Note);
         if (ok) await cache.RemoveByPrefixAsync("hr:");
         return ok ? Ok(new { ok, msg, finalAmount = rec?.FinalAmount }) : BadRequest(new { error = msg });
@@ -752,6 +755,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpDelete("commissions/{id:int}")]
     public async Task<IActionResult> DeleteCommission(int id)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B") is { } deny) return deny;
         var (ok, msg) = await svc.DeleteCommissionAsync(id);
         if (ok) await cache.RemoveByPrefixAsync("hr:");
         return ok ? Ok(new { ok, msg }) : BadRequest(new { error = msg });
@@ -1021,6 +1025,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("shifts")]
     public async Task<IActionResult> SaveWorkShift([FromBody] WorkShiftReq r)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager") is { } deny) return deny;
         try
         {
             var s = await svc.SaveWorkShiftAsync(new WorkShift
@@ -1037,6 +1042,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpDelete("shifts/{id:int}")]
     public async Task<IActionResult> DeleteWorkShift(int id)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager") is { } deny) return deny;
         var (ok, msg) = await svc.DeleteWorkShiftAsync(id);
         return ok ? Ok(new { ok, msg }) : BadRequest(new { error = msg });
     }
@@ -1057,6 +1063,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("shift-schedules/bulk")]
     public async Task<IActionResult> BulkAssignShift([FromBody] BulkShiftReq r)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager") is { } deny) return deny;
         if (r.EmployeeIds == null || r.EmployeeIds.Count == 0) return BadRequest(new { error = "Chọn ít nhất 1 nhân viên." });
         try
         {
@@ -1093,6 +1100,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("recruitment/requisitions")]
     public async Task<IActionResult> SaveRequisition([FromBody] JobReqDto r)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager") is { } deny) return deny;
         try
         {
             var saved = await svc.SaveRequisitionAsync(new JobRequisition
@@ -1134,6 +1142,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("recruitment/candidates")]
     public async Task<IActionResult> CreateCandidate([FromBody] CandidateReq r)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager") is { } deny) return deny;
         try
         {
             var c = await svc.CreateCandidateAsync(new Candidate
@@ -1150,6 +1159,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("recruitment/candidates/{id:int}/stage")]
     public async Task<IActionResult> AdvanceCandidateStage(int id, [FromBody] CandidateStageReq r)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager") is { } deny) return deny;
         var (ok, msg, cand, empId) = await svc.AdvanceCandidateStageAsync(
             id, (CandidateStage)r.Stage, r.OfferedSalary, r.OfferValidUntil, r.Note, r.ConvertToEmployee);
         if (!ok) return BadRequest(new { error = msg });
@@ -1174,6 +1184,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("recruitment/scorecards")]
     public async Task<IActionResult> CreateScorecard([FromBody] ScorecardReq r)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager") is { } deny) return deny;
         try
         {
             var s = await svc.CreateScorecardAsync(new InterviewScorecard
@@ -1219,6 +1230,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("checklists")]
     public async Task<IActionResult> CreateChecklist([FromBody] ChecklistReq r)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager") is { } deny) return deny;
         try
         {
             var cl = await svc.CreateChecklistAsync(r.EmployeeId, (ChecklistFlowType)r.FlowType, r.Title, r.TargetDate, r.Notes);
@@ -1230,6 +1242,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("checklists/{id:int}/items")]
     public async Task<IActionResult> AddChecklistItem(int id, [FromBody] ChecklistItemReq r)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager") is { } deny) return deny;
         var (ok, msg, item) = await svc.AddChecklistItemAsync(id, r.Category ?? "HR", r.Title, r.AssigneeRole ?? "HR");
         return ok ? Ok(new { ok, msg, itemId = item!.Id }) : BadRequest(new { error = msg });
     }
@@ -1237,6 +1250,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("checklist-tasks/{itemId:int}/toggle")]
     public async Task<IActionResult> ToggleChecklistItem(int itemId)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager") is { } deny) return deny;
         var (ok, msg, cl) = await svc.ToggleChecklistItemAsync(itemId);
         return ok ? Ok(new { ok, msg, status = (int)cl!.Status }) : BadRequest(new { error = msg });
     }
@@ -1244,6 +1258,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpDelete("checklists/{id:int}")]
     public async Task<IActionResult> DeleteChecklist(int id)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager") is { } deny) return deny;
         var (ok, msg) = await svc.DeleteChecklistAsync(id);
         return ok ? Ok(new { ok, msg }) : BadRequest(new { error = msg });
     }
@@ -1269,6 +1284,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("performance/cycles")]
     public async Task<IActionResult> SavePerformanceCycle([FromBody] PerfCycleReq r)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager") is { } deny) return deny;
         try
         {
             var c = await svc.SavePerformanceCycleAsync(new PerformanceCycle
@@ -1302,6 +1318,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("performance/reviews")]
     public async Task<IActionResult> SavePerformanceReview([FromBody] PerfReviewReq r)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager") is { } deny) return deny;
         try
         {
             var saved = await svc.SavePerformanceReviewAsync(new PerformanceReview
@@ -1319,6 +1336,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("performance/reviews/{id:int}/advance")]
     public async Task<IActionResult> AdvancePerformanceReview(int id, [FromBody] PerfAdvanceReq r)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager") is { } deny) return deny;
         var (ok, msg, rev) = await svc.AdvancePerformanceReviewAsync(id, r.SelfScore, r.ManagerScore, r.Feedback, r.TargetStatus.HasValue ? (PerformanceReviewStatus)r.TargetStatus.Value : null);
         return ok ? Ok(new { ok, msg, finalScore = rev!.FinalScore, ratingGrade = rev.RatingGrade, status = (int)rev.Status }) : BadRequest(new { error = msg });
     }

@@ -12,7 +12,7 @@ async function req(path, opts = {}) {
   if (text) {
     try { data = JSON.parse(text) } catch { data = { raw: text } }
   }
-  if (!res.ok) throw new Error(data?.error || data?.msg || `Lỗi HTTP ${res.status}`)
+  if (!res.ok) throw new Error(data?.message || data?.error || data?.msg || `Lỗi HTTP ${res.status}`)
   return { data, cache: res.headers.get('X-Cache') }
 }
 

@@ -356,10 +356,11 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
         if (bankAccountNo != null) e.BankAccountNo = string.IsNullOrWhiteSpace(bankAccountNo) ? null : bankAccountNo.Trim();
         if (taxCode != null) e.TaxCode = string.IsNullOrWhiteSpace(taxCode) ? null : taxCode.Trim();
         if (socialInsNo != null) e.SocialInsNo = string.IsNullOrWhiteSpace(socialInsNo) ? null : socialInsNo.Trim();
-        if (annualLeaveDays.HasValue && annualLeaveDays.Value >= 0)
+        if (annualLeaveDays.HasValue && annualLeaveDays.Value >= 0 && annualLeaveDays.Value != e.AnnualLeaveDays)
         {
+            var delta = annualLeaveDays.Value - e.AnnualLeaveDays;
             e.AnnualLeaveDays = annualLeaveDays.Value;
-            e.LeaveBalanceDays = annualLeaveDays.Value;
+            e.LeaveBalanceDays = Math.Max(0m, e.LeaveBalanceDays + delta);
         }
         if (status.HasValue) e.Status = status.Value;
         await RecordAuditAsync("UpdateEmployee", "Employee", e.Id.ToString(), $"Cập nhật hồ sơ {e.Code} — {e.FullName} (Lương CB {e.BaseSalary:N0}đ, MST {e.TaxCode ?? "—"}, BHXH {e.SocialInsNo ?? "—"})");
