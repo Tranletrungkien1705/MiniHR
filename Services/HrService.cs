@@ -455,9 +455,10 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
 
         if (!approve)
         {
+            bool isL1 = l.Status == LeaveStatus.Pending;
             l.Status = LeaveStatus.Rejected;
             l.RejectReason = string.IsNullOrWhiteSpace(note) ? "Từ chối đơn nghỉ phép" : note.Trim();
-            if (l.Status == LeaveStatus.Pending) { l.ApproverL1 = approverName ?? "Quản lý C1"; l.ApprovedL1At = VnTime.Now; }
+            if (isL1) { l.ApproverL1 = approverName ?? "Quản lý C1"; l.ApprovedL1At = VnTime.Now; }
             else { l.ApproverL2 = approverName ?? "HR / Giám đốc"; l.ApprovedL2At = VnTime.Now; }
             await db.SaveChangesAsync();
             return (true, "Đã từ chối đơn nghỉ phép.");
@@ -655,9 +656,10 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
 
         if (!approve)
         {
+            bool isL1 = o.Status == OvertimeStatus.PendingL1;
             o.Status = OvertimeStatus.Rejected;
             o.RejectReason = string.IsNullOrWhiteSpace(note) ? "Từ chối đơn OT" : note.Trim();
-            if (o.Status == OvertimeStatus.PendingL1) { o.ApproverL1 = approverName ?? "Quản lý C1"; o.ApprovedL1At = VnTime.Now; }
+            if (isL1) { o.ApproverL1 = approverName ?? "Quản lý C1"; o.ApprovedL1At = VnTime.Now; }
             else { o.ApproverL2 = approverName ?? "HR / Giám đốc"; o.ApprovedL2At = VnTime.Now; }
             await db.SaveChangesAsync();
             return (true, "Đã từ chối đơn OT.");
