@@ -28,7 +28,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
             .Where(v => !string.IsNullOrWhiteSpace(v))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (roles.Contains("Guest")) return Forbid();
-        if (roles.Count > 0 && roles.Contains("Nhân viên") && !allowedRoles.Any(r => roles.Contains(r)))
+        if (roles.Count > 0 && !allowedRoles.Any(r => roles.Contains(r)))
             return Forbid();
         return null;
     }
@@ -79,6 +79,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("orgs")]
     public async Task<IActionResult> CreateOrg([FromBody] OrgReq r)
     {
+        if (EnforcePrivilegedRole("Admin") is { } deny) return deny;
         if (string.IsNullOrWhiteSpace(r.Name)) return BadRequest(new { error = "Cần tên đơn vị." });
         var org = new Org { Name = r.Name.Trim(), ApiKey = "hr_" + Guid.NewGuid().ToString("N")[..16], CreatedAt = VnTime.Now };
         var perr = await ApplyOrgProfileAsync(org, r);
@@ -93,6 +94,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPut("orgs/{id:guid}")]
     public async Task<IActionResult> UpdateOrg(Guid id, [FromBody] OrgReq r)
     {
+        if (EnforcePrivilegedRole("Admin") is { } deny) return deny;
         if (string.IsNullOrWhiteSpace(r.Name)) return BadRequest(new { error = "Cần tên đơn vị." });
         var org = await db.Orgs.IgnoreQueryFilters().FirstOrDefaultAsync(o => o.Id == id);
         if (org == null) return NotFound(new { error = "Không tìm thấy đơn vị." });
@@ -144,6 +146,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("orgs/switch")]
     public async Task<IActionResult> SwitchOrg([FromBody] OrgSwitchReq r)
     {
+        if (EnforcePrivilegedRole("Admin") is { } deny) return deny;
         Org? org = null;
         if (r.OrgId.HasValue)
             org = await db.Orgs.IgnoreQueryFilters().FirstOrDefaultAsync(o => o.Id == r.OrgId.Value);
@@ -159,6 +162,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("orgs/reset")]
     public async Task<IActionResult> ResetOrg()
     {
+        if (EnforcePrivilegedRole("Admin") is { } deny) return deny;
         Response.Cookies.Delete(TenantContext.CookieName);
         await cache.RemoveByPrefixAsync("hr:");
         return Ok(new { ok = true, currentOrgId = TenantContext.DefaultOrgId });
@@ -207,6 +211,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPost("departments")]
     public async Task<IActionResult> CreateDept([FromBody] DeptReq r)
     {
+        if (EnforcePrivilegedRole("Admin", "HR") is { } deny) return deny;
         if (string.IsNullOrWhiteSpace(r.Name)) return BadRequest(new { error = "Cần tên phòng ban." });
         try
         {
@@ -228,6 +233,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpPut("departments/{id:int}")]
     public async Task<IActionResult> UpdateDept(int id, [FromBody] DeptReq r)
     {
+        if (EnforcePrivilegedRole("Admin", "HR") is { } deny) return deny;
         var (ok, msg, d) = await svc.UpdateDepartmentAsync(id, r.Code ?? "", r.Name, r.ParentDepartmentId, r.ManagerEmployeeId, r.CostCenterCode, r.BudgetHeadcount);
         if (!ok) return BadRequest(new { error = msg });
         await cache.RemoveByPrefixAsync("hr:");
@@ -237,6 +243,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpDelete("departments/{id:int}")]
     public async Task<IActionResult> DeleteDept(int id)
     {
+        if (EnforcePrivilegedRole("Admin", "HR") is { } deny) return deny;
         var (ok, msg) = await svc.DeleteDepartmentAsync(id);
         if (!ok) return BadRequest(new { error = msg });
         await cache.RemoveByPrefixAsync("hr:");

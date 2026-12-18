@@ -1332,13 +1332,16 @@ public sealed class HrStatutoryEssStore : IAsyncDisposable
             try
             {
                 await using var cmd = conn.CreateCommand();
-                cmd.CommandText = """
+                var notDeletedFilter = _pool.IsPostgreSql
+                    ? """COALESCE(e."IsDeleted", FALSE) = FALSE"""
+                    : """COALESCE(e."IsDeleted", 0) = 0""";
+                cmd.CommandText = $"""
                     SELECT e."Code", e."FullName",
                            COALESCE(d."Name", 'Nhân sự & Vận hành') AS "DeptName",
                            COALESCE(e."Position", 'Nhân viên') AS "PosName"
                     FROM "Employees" e
                     LEFT JOIN "Departments" d ON e."DepartmentId" = d."Id"
-                    WHERE COALESCE(e."IsDeleted", 0) = 0 OR COALESCE(CAST(e."IsDeleted" AS TEXT), '0') IN ('0', 'false', 'FALSE')
+                    WHERE {notDeletedFilter}
                     ORDER BY e."Code";
                     """;
                 await using var rd = await cmd.ExecuteReaderAsync(ct);
@@ -1438,7 +1441,8 @@ public sealed class HrStatutoryEssStore : IAsyncDisposable
         string employeeCode, string pin, string? period, CancellationToken ct = default)
     {
         await EnsureInitializedAsync(ct);
-        var emp = Directory.FirstOrDefault(e => e.Code.Equals(employeeCode, StringComparison.OrdinalIgnoreCase));
+        var dirMatch = Directory.FirstOrDefault(e => e.Code.Equals(employeeCode, StringComparison.OrdinalIgnoreCase));
+        var emp = await LookupEmployeeFromDbAsync(employeeCode, dirMatch, ct) ?? dirMatch;
         if (emp is null)
             return (false, "Không tìm thấy hồ sơ nhân viên trong danh bạ ESS.", null);
 
@@ -1498,6 +1502,70 @@ public sealed class HrStatutoryEssStore : IAsyncDisposable
             netSalary = net,
             pitCertHint = $"CT-ND70-2026-{emp.Code}"
         });
+    }
+
+    private async Task<EmployeeDirectoryEntry?> LookupEmployeeFromDbAsync(
+        string employeeCode, EmployeeDirectoryEntry? dirMatch, CancellationToken ct)
+    {
+        return await _pool.ExecuteAsync(async conn =>
+        {
+            try
+            {
+                await using var cmd = conn.CreateCommand();
+                var notDeletedFilter = _pool.IsPostgreSql
+                    ? """COALESCE(e."IsDeleted", FALSE) = FALSE"""
+                    : """COALESCE(e."IsDeleted", 0) = 0""";
+                cmd.CommandText = $"""
+                    SELECT e."Code", e."FullName",
+                           COALESCE(d."Name", 'Nhân sự & Vận hành') AS "DeptName",
+                           COALESCE(e."Position", 'Nhân viên') AS "PosName",
+                           e."TaxCode", e."SocialInsNo", e."WageRegion", e."DependentsCount",
+                           e."BaseSalary", e."MealAllowance", e."TransportAllowance",
+                           e."PhoneAllowance", e."ResponsibilityAllowance",
+                           e."BankName", e."BankAccountNo"
+                    FROM "Employees" e
+                    LEFT JOIN "Departments" d ON e."DepartmentId" = d."Id"
+                    WHERE LOWER(e."Code") = LOWER(@code) AND {notDeletedFilter}
+                    LIMIT 1;
+                    """;
+                VinaDbUtil.AddParameter(cmd, "@code", employeeCode.Trim());
+                await using var rd = await cmd.ExecuteReaderAsync(ct);
+                if (!await rd.ReadAsync(ct)) return null;
+
+                var code = Convert.ToString(rd["Code"]) ?? employeeCode.Trim();
+                var fullName = Convert.ToString(rd["FullName"]) ?? dirMatch?.FullName ?? code;
+                var dept = Convert.ToString(rd["DeptName"]) ?? dirMatch?.Department ?? "Nhân sự & Vận hành";
+                var pos = Convert.ToString(rd["PosName"]) ?? dirMatch?.Position ?? "Nhân viên";
+                var taxCode = rd["TaxCode"] is DBNull ? (dirMatch?.TaxCode ?? "") : (Convert.ToString(rd["TaxCode"]) ?? "");
+                var socialInsNo = rd["SocialInsNo"] is DBNull ? (dirMatch?.SocialInsNo ?? "") : (Convert.ToString(rd["SocialInsNo"]) ?? "");
+                var wageRegion = rd["WageRegion"] is DBNull ? (dirMatch?.WageRegion ?? 1) : Convert.ToInt32(rd["WageRegion"]);
+                var deps = rd["DependentsCount"] is DBNull ? (dirMatch?.DependentsCount ?? 0) : Convert.ToInt32(rd["DependentsCount"]);
+                var baseSal = rd["BaseSalary"] is DBNull ? (dirMatch?.BaseSalary ?? 0m) : Convert.ToDecimal(rd["BaseSalary"]);
+                decimal DecOrZero(object val) => val is DBNull ? 0m : Convert.ToDecimal(val);
+                var allowances = DecOrZero(rd["MealAllowance"]) + DecOrZero(rd["TransportAllowance"])
+                    + DecOrZero(rd["PhoneAllowance"]) + DecOrZero(rd["ResponsibilityAllowance"]);
+                if (allowances == 0m && dirMatch is not null) allowances = dirMatch.Allowances;
+                var bankName = rd["BankName"] is DBNull ? (dirMatch?.BankName ?? "Vietcombank") : (Convert.ToString(rd["BankName"]) ?? "Vietcombank");
+                var bankAcct = rd["BankAccountNo"] is DBNull ? (dirMatch?.BankAccountNo ?? "") : (Convert.ToString(rd["BankAccountNo"]) ?? "");
+
+                var demoPin = dirMatch?.DemoPin ?? "123456";
+                var salt = dirMatch?.PinSalt ?? $"vc-nd13-{code}";
+                var hash = dirMatch?.PinHash ?? ComputePinHash(demoPin, salt);
+
+                return new EmployeeDirectoryEntry(
+                    code, fullName, dept, pos, taxCode,
+                    dirMatch?.Cccd ?? "", socialInsNo, dirMatch?.ContractType ?? "HĐ lao động",
+                    wageRegion > 0 ? wageRegion : 1, Math.Max(0, deps),
+                    baseSal, allowances, dirMatch?.OvertimePay ?? 0m,
+                    bankName, dirMatch?.BankBranch ?? "", bankAcct,
+                    demoPin, salt, hash);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[MiniHR] ESS payslip employee DB lookup fallback: {ex.GetType().Name}: {ex.Message}");
+                return null;
+            }
+        }, ct);
     }
 
     private static decimal CalculateMonthlyPit(decimal taxable)
