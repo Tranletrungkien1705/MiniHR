@@ -68,7 +68,7 @@ export function Icon({ name, size = 16 }) {
   }
 }
 
-export function HorizontalBarChart({ data = [], color = 'var(--brand)', valueFmt = v => v.toLocaleString('vi-VN'), unit = 'NV' }) {
+export function HorizontalBarChart({ data = [], color = 'var(--brand)', valueFmt = v => v.toLocaleString('vi-VN'), unit = 'NV', onBarClick = null, selectedValue = null }) {
   const max = Math.max(1, ...data.map(d => Number(d.value) || 0))
   const total = data.reduce((a, b) => a + (Number(b.value) || 0), 0) || 1
   if (!data.length) return <div className="muted center" style={{ padding: 20 }}>Chưa có dữ liệu.</div>
@@ -78,8 +78,27 @@ export function HorizontalBarChart({ data = [], color = 'var(--brand)', valueFmt
         const val = Number(d.value) || 0
         const widthPct = Math.max(val > 0 ? 4 : 0, Math.round((val / max) * 1000) / 10)
         const sharePct = ((val / total) * 100).toFixed(1)
+        const interactive = typeof onBarClick === 'function'
+        const isSelected = selectedValue && (selectedValue === d.code || selectedValue === d.label)
         return (
-          <div key={idx} className="hr-hbar-row" title={`${d.code ? `[${d.code}] ` : ''}${d.label}: ${valueFmt(val)} (${sharePct}%)`}>
+          <div
+            key={idx}
+            className="hr-hbar-row"
+            role={interactive ? 'button' : undefined}
+            tabIndex={interactive ? 0 : undefined}
+            onClick={interactive ? () => onBarClick(d) : undefined}
+            onKeyDown={interactive ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onBarClick(d) } } : undefined}
+            style={interactive ? {
+              cursor: 'pointer',
+              padding: '4px 6px',
+              margin: '0 -6px',
+              borderRadius: 8,
+              background: isSelected ? 'var(--brand-soft)' : undefined,
+              outline: isSelected ? '1px solid var(--brand-border)' : undefined,
+              transition: 'background .12s'
+            } : undefined}
+            title={`${d.code ? `[${d.code}] ` : ''}${d.label}: ${valueFmt(val)} (${sharePct}%)${interactive ? ' · Bấm để xem chi tiết' : ''}`}
+          >
             <div className="hr-hbar-label">
               {d.code && <span className="hr-hbar-code">{d.code}</span>}
               <span className="hr-hbar-name">{d.label}</span>
@@ -130,11 +149,12 @@ export function EnterpriseBarChart({ data = [], height = 215, color = 'var(--bra
   )
 }
 
-export function EnterpriseDonutChart({ slices = [], size = 164, centerLabel = 'Tổng' }) {
+export function EnterpriseDonutChart({ slices = [], size = 164, centerLabel = 'Tổng', onSliceClick = null, selectedLabel = null }) {
   const sum = slices.reduce((a, b) => a + (Number(b.value) || 0), 0)
   const total = sum || 1
   const r = 56, c = 2 * Math.PI * r
   let offset = 0
+  const interactive = typeof onSliceClick === 'function'
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
       <svg width={size} height={size} viewBox="0 0 160 160">
@@ -143,20 +163,49 @@ export function EnterpriseDonutChart({ slices = [], size = 164, centerLabel = 'T
           const val = Number(s.value) || 0
           const frac = val / total
           const el = (
-            <circle key={i} cx="80" cy="80" r={r} fill="none" stroke={s.color} strokeWidth="19"
-              strokeDasharray={`${frac * c} ${c}`} strokeDashoffset={-offset} transform="rotate(-90 80 80)">
-              <title>{`${s.label}: ${val} (${Math.round(frac * 100)}%)`}</title>
+            <circle
+              key={i}
+              cx="80"
+              cy="80"
+              r={r}
+              fill="none"
+              stroke={s.color}
+              strokeWidth={selectedLabel === s.label ? '23' : '19'}
+              strokeDasharray={`${frac * c} ${c}`}
+              strokeDashoffset={-offset}
+              transform="rotate(-90 80 80)"
+              style={interactive ? { cursor: 'pointer', transition: 'stroke-width .14s' } : undefined}
+              onClick={interactive ? () => onSliceClick(s) : undefined}
+            >
+              <title>{`${s.label}: ${val} (${Math.round(frac * 100)}%)${interactive ? ' · Bấm để xem chi tiết' : ''}`}</title>
             </circle>
           )
           offset += frac * c
           return el
         })}
-        <text x="80" y="76" textAnchor="middle" fontSize="22" fontWeight="800" fill="#0f172a">{sum}</text>
+        <text x="80" y="76" textAnchor="middle" fontSize="22" fontWeight="800" fill="#0f172a">{Math.round(sum * 10) / 10}</text>
         <text x="80" y="94" textAnchor="middle" fontSize="11" fill="#64748b">{centerLabel}</text>
       </svg>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 7, flex: 1, minWidth: 130 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 5, flex: 1, minWidth: 130 }}>
         {slices.map((s, i) => (
-          <div key={i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12.5 }}>
+          <div
+            key={i}
+            role={interactive ? 'button' : undefined}
+            tabIndex={interactive ? 0 : undefined}
+            onClick={interactive ? () => onSliceClick(s) : undefined}
+            onKeyDown={interactive ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSliceClick(s) } } : undefined}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              fontSize: 12.5,
+              padding: interactive ? '4px 7px' : undefined,
+              borderRadius: 7,
+              cursor: interactive ? 'pointer' : undefined,
+              background: selectedLabel === s.label ? 'var(--brand-soft)' : undefined,
+              border: selectedLabel === s.label ? '1px solid var(--brand-border)' : '1px solid transparent'
+            }}
+          >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, color: '#334155' }}>
               <span style={{ width: 9, height: 9, borderRadius: 3, background: s.color }} />
               {s.label}
@@ -165,6 +214,41 @@ export function EnterpriseDonutChart({ slices = [], size = 164, centerLabel = 'T
           </div>
         ))}
       </div>
+    </div>
+  )
+}
+
+export function ShiftConflictAlert({ result, loading = false }) {
+  if (loading) {
+    return (
+      <div style={{ padding: '8px 12px', borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0', fontSize: 12.5, color: 'var(--text-muted)', marginBottom: 10 }}>
+        Đang kiểm tra xung đột ca làm việc &amp; lịch nghỉ phép…
+      </div>
+    )
+  }
+  if (!result) return null
+  if (!result.hasConflict) {
+    return (
+      <div style={{ padding: '8px 12px', borderRadius: 8, background: 'var(--ok-bg)', border: '1px solid var(--ok-border)', fontSize: 12.5, color: '#065f46', marginBottom: 10 }}>
+        ✓ {result.message || 'Không có xung đột lịch ca làm việc.'}
+      </div>
+    )
+  }
+  return (
+    <div role="alert" style={{ padding: '10px 12px', borderRadius: 9, background: 'var(--warn-bg)', border: '1px solid var(--warn-border)', fontSize: 12.5, color: '#92400e', marginBottom: 10 }}>
+      <div style={{ fontWeight: 700, marginBottom: result.conflicts?.length ? 4 : 0 }}>
+        ⚠ Cảnh báo xung đột ca / phép ({result.overlapHours}h chồng lấn)
+      </div>
+      <div>{result.message}</div>
+      {Array.isArray(result.conflicts) && result.conflicts.length > 0 && (
+        <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+          {result.conflicts.map((c, idx) => (
+            <li key={idx} className="mono" style={{ fontSize: 11.5 }}>
+              {c.workDate}: {c.shiftCode} ({c.shiftName}) {c.startTime}–{c.endTime} · trùng {c.overlapHours}h
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }

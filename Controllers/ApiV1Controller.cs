@@ -489,6 +489,14 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
                 (l.Employee?.Code?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 (l.Reason?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false)).ToList();
         }
+        var leaveIds = list.Select(l => l.Id).ToList();
+        var stepRecords = await db.ApprovalStepRecords.AsNoTracking()
+            .Where(a => a.EntityType == "LeaveRequest" && leaveIds.Contains(a.EntityId))
+            .OrderBy(a => a.StepOrder)
+            .ThenBy(a => a.CreatedAt)
+            .ToListAsync();
+        var stepsByLeave = stepRecords.GroupBy(a => a.EntityId).ToDictionary(g => g.Key, g => g.ToList());
+
         var rows = list.Select(l => new
         {
             l.Id, l.EmployeeId, employeeCode = l.Employee?.Code, employee = l.Employee?.FullName,
@@ -499,7 +507,8 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
             days = l.EffectiveDays > 0 ? l.EffectiveDays : l.Days,
             calendarDays = l.Days,
             l.Reason, l.ApproverL1, l.ApprovedL1At, l.ApproverL2, l.ApprovedL2At, l.RejectReason, l.CancelledAt, l.CreatedAt,
-            status = (int)l.Status, statusText = Ui.LeaveSt(l.Status).t, statusCss = Ui.LeaveSt(l.Status).css
+            status = (int)l.Status, statusText = Ui.LeaveSt(l.Status).t, statusCss = Ui.LeaveSt(l.Status).css,
+            approvalHistory = stepsByLeave.TryGetValue(l.Id, out var hist) ? hist : []
         }).ToList();
         return Ok(PaginateOrAll(rows, page, pageSize));
     }
@@ -764,14 +773,23 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpGet("payrolls")]
     public async Task<IActionResult> Payrolls([FromQuery] int? page, [FromQuery] int? pageSize)
     {
-        var list = (await svc.PayrollsAsync()).Select(p => new
+        var lockMap = await db.PayrollLockApprovals.AsNoTracking().ToDictionaryAsync(x => x.PayrollRunId);
+        var list = (await svc.PayrollsAsync()).Select(p =>
         {
-            p.Id, p.Period, p.Closed, p.ClosedAt, p.ReopenReason,
-            lines = p.Lines.Count,
-            totalGross = p.TotalGross > 0 ? p.TotalGross : p.Lines.Sum(l => l.BaseSalary + l.Allowance),
-            totalEmployerCost = p.TotalEmployerCost > 0 ? p.TotalEmployerCost : p.Lines.Sum(l => l.TotalEmployerCost > 0 ? l.TotalEmployerCost : l.BaseSalary + l.Allowance),
-            total = p.Total,
-            p.CreatedAt
+            lockMap.TryGetValue(p.Id, out var lk);
+            var stage = lk?.Stage ?? (p.Closed ? "CfoLocked" : "Draft");
+            return new
+            {
+                p.Id, p.Period, p.Closed, p.ClosedAt, p.ReopenReason,
+                lockStage = stage,
+                isImmutableLocked = lk?.IsImmutableLocked ?? false,
+                lockHash = lk?.LockHash,
+                lines = p.Lines.Count,
+                totalGross = p.TotalGross > 0 ? p.TotalGross : p.Lines.Sum(l => l.BaseSalary + l.Allowance),
+                totalEmployerCost = p.TotalEmployerCost > 0 ? p.TotalEmployerCost : p.Lines.Sum(l => l.TotalEmployerCost > 0 ? l.TotalEmployerCost : l.BaseSalary + l.Allowance),
+                total = p.Total,
+                p.CreatedAt
+            };
         }).ToList();
         return Ok(PaginateOrAll(list, page, pageSize));
     }
@@ -792,10 +810,31 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
             .OrderByDescending(a => a.CreatedAt)
             .Take(50)
             .ToListAsync();
+        var lockRow = await db.PayrollLockApprovals.AsNoTracking().FirstOrDefaultAsync(x => x.PayrollRunId == id);
+        var lockSteps = await db.ApprovalStepRecords.AsNoTracking()
+            .Where(a => a.EntityType == "PayrollRun" && a.EntityId == id)
+            .OrderBy(a => a.StepOrder)
+            .ThenBy(a => a.CreatedAt)
+            .ToListAsync();
 
         return Ok(new
         {
             p.Id, p.Period, p.Closed, p.ClosedAt, p.ReopenReason, p.ReopenedAt, p.CreatedAt,
+            lockApproval = new
+            {
+                stage = lockRow?.Stage ?? (p.Closed ? "CfoLocked" : "Draft"),
+                isImmutableLocked = lockRow?.IsImmutableLocked ?? false,
+                lockHash = lockRow?.LockHash,
+                submittedBy = lockRow?.SubmittedBy,
+                submittedAt = lockRow?.SubmittedAt,
+                hrApprovedBy = lockRow?.HrApprovedBy,
+                hrApprovedAt = lockRow?.HrApprovedAt,
+                cfoApprovedBy = lockRow?.CfoApprovedBy,
+                cfoApprovedAt = lockRow?.CfoApprovedAt,
+                disbursedAt = lockRow?.DisbursedAt,
+                notes = lockRow?.Notes,
+                approvalSteps = lockSteps
+            },
             totalGross = p.TotalGross > 0 ? p.TotalGross : p.Lines.Sum(l => l.BaseSalary + l.Allowance),
             totalEmployerCost = p.TotalEmployerCost > 0 ? p.TotalEmployerCost : p.Lines.Sum(l => l.TotalEmployerCost > 0 ? l.TotalEmployerCost : l.BaseSalary + l.Allowance),
             total = p.Total,
@@ -851,6 +890,8 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
         if (EnforcePrivilegedRole("Admin", "HR", "C&B", "Manager") is { } deny) return deny;
         var (ok, msg, runId) = await svc.RecalculatePayrollAsync(id);
         if (ok) await cache.RemoveByPrefixAsync("hr:");
+        if (!ok && msg.Contains("bất biến", StringComparison.OrdinalIgnoreCase))
+            return Conflict(new { error = "PAYROLL_IMMUTABLE_LOCKED", message = msg });
         return ok ? Ok(new { ok, id = runId, msg }) : BadRequest(new { error = msg });
     }
 
@@ -873,6 +914,8 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
         if (EnforcePrivilegedRole("Admin", "HR", "C&B") is { } deny) return deny;
         var (ok, msg) = await svc.ReopenPayrollAsync(id, r.Reason ?? "");
         if (ok) await cache.RemoveByPrefixAsync("hr:");
+        if (!ok && msg.Contains("bất biến", StringComparison.OrdinalIgnoreCase))
+            return Conflict(new { error = "PAYROLL_IMMUTABLE_LOCKED", message = msg });
         return ok ? Ok(new { ok, msg }) : BadRequest(new { error = msg });
     }
 

@@ -29,6 +29,9 @@ public class AppDbContext : DbContext
     public DbSet<PerformanceReview> PerformanceReviews => Set<PerformanceReview>();
     public DbSet<StatutoryPolicyConfig> StatutoryPolicyConfigs => Set<StatutoryPolicyConfig>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<ApprovalStepRecord> ApprovalStepRecords => Set<ApprovalStepRecord>();
+    public DbSet<PayrollLockApproval> PayrollLockApprovals => Set<PayrollLockApproval>();
+    public DbSet<SharedSnapshot> SharedSnapshots => Set<SharedSnapshot>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -230,6 +233,23 @@ public class AppDbContext : DbContext
         b.Entity<AuditLog>(e =>
         {
             e.HasIndex(x => new { x.OrgId, x.CreatedAt });
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<ApprovalStepRecord>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.EntityType, x.EntityId, x.CreatedAt });
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<PayrollLockApproval>(e =>
+        {
+            e.HasIndex(x => new { x.OrgId, x.PayrollRunId }).IsUnique();
+            e.HasOne(x => x.PayrollRun).WithMany().HasForeignKey(x => x.PayrollRunId);
+            e.HasQueryFilter(x => x.OrgId == _orgId);
+        });
+        b.Entity<SharedSnapshot>(e =>
+        {
+            e.HasIndex(x => x.Token).IsUnique();
+            e.HasIndex(x => new { x.OrgId, x.ExpiresAtUtc });
             e.HasQueryFilter(x => x.OrgId == _orgId);
         });
     }

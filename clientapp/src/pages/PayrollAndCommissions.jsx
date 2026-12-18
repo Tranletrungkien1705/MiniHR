@@ -102,7 +102,19 @@ export function Payrolls() {
                     <td className="right tnum"><b>{fmtMoney(p.total)}</b></td>
                     <td className="right tnum" style={{ color: 'var(--brand)' }}><b>{fmtMoney(p.totalEmployerCost)}</b></td>
                     <td>{fmtDate(p.createdAt)}</td>
-                    <td>{p.closed ? <Badge text="Đã chốt" css="success" /> : <Badge text="Đang mở" css="info" />}</td>
+                    <td>
+                      {p.isImmutableLocked || p.lockStage === 'CfoLocked' ? (
+                        <Badge text="CFO Khóa cứng SHA-256" css="success" />
+                      ) : p.lockStage === 'HrApproved' ? (
+                        <Badge text="HR Đã kiểm tra · Chờ CFO" css="info" />
+                      ) : p.lockStage === 'SubmittedLock' ? (
+                        <Badge text="Đã gửi khóa · Chờ HR" css="warning" />
+                      ) : p.closed ? (
+                        <Badge text="Đã chốt" css="success" />
+                      ) : (
+                        <Badge text="Nháp (Draft)" css="secondary" />
+                      )}
+                    </td>
                     <td className="right" onClick={ev => ev.stopPropagation()}>
                       <button type="button" className="btn xs ghost" onClick={() => navigate(`/payrolls/${p.id}`)}>Xem chi tiết →</button>
                     </td>

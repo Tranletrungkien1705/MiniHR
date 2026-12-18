@@ -156,7 +156,23 @@ export const api = {
   hrSuiteApprovePayrollStep: (id, b) => req(`/hr-suite/payroll-locks/${encodeURIComponent(id)}/approve-step`, { method: 'POST', body: b || {} }),
   hrSuiteBankBatchUrl: (id, bank = 'VCB') => `${base}/hr-suite/payroll-locks/${encodeURIComponent(id)}/bank-batch${qs({ bank })}`,
   hrSuitePit05Qtt: (params) => req(`/hr-suite/pit-05qtt${qs(params)}`),
-  hrSuiteBatchIssuePitCert: (b) => req('/hr-suite/pit-05qtt/batch-issue-cert', { method: 'POST', body: b || {} })
+  hrSuiteBatchIssuePitCert: (b) => req('/hr-suite/pit-05qtt/batch-issue-cert', { method: 'POST', body: b || {} }),
+
+  // BIZ-DEPTH: Multi-step approvals, Shift Conflict Guard, Bulk actions, ESS & BI Drilldown/Snapshots
+  advanceLeaveApproval: (id, b) => req(`/hr/leave-requests/${id}/advance-approval`, { method: 'POST', body: b }),
+  bulkLeaveAction: (b) => req('/hr/leave-requests/bulk-action', { method: 'POST', body: b }),
+  bulkEmployeeAction: (b) => req('/employees/bulk-action', { method: 'POST', body: b }),
+  validateShiftConflicts: (b) => req('/hr/shifts/validate-conflicts', { method: 'POST', body: b }),
+  payrollLockStatus: (id) => req(`/hr/payroll-runs/${id}/lock-status`),
+  submitPayrollLock: (id, b) => req(`/hr/payroll-runs/${id}/submit-lock`, { method: 'POST', body: b || {} }),
+  approvePayrollHr: (id, b) => req(`/hr/payroll-runs/${id}/approve-hr`, { method: 'POST', body: b || {} }),
+  approvePayrollCfo: (id, b) => req(`/hr/payroll-runs/${id}/approve-cfo`, { method: 'POST', body: b || {} }),
+  essMyPayslips: (params) => req(`/hr/ess/my-payslips${qs(params)}`),
+  essMyLeaveBalance: (params) => req(`/hr/ess/my-leave-balance${qs(params)}`),
+  essFileMyLeave: (b) => req('/hr/ess/my-leave-requests', { method: 'POST', body: b }),
+  biDrilldown: (params) => req(`/bi/drilldown${qs(params)}`),
+  createBiSnapshot: (b) => req('/bi/snapshots', { method: 'POST', body: b }),
+  getBiSnapshot: (token) => req(`/bi/snapshots/${encodeURIComponent(token)}`)
 }
 
 export async function fetchExportBlob(url, opts = {}) {

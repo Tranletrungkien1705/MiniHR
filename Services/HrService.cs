@@ -1024,6 +1024,9 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
     {
         var run = await db.PayrollRuns.Include(p => p.Lines).FirstOrDefaultAsync(p => p.Id == id);
         if (run == null) return (false, "Không tìm thấy bảng lương.", 0);
+        var lockRow = await db.PayrollLockApprovals.AsNoTracking().FirstOrDefaultAsync(x => x.PayrollRunId == id);
+        if (lockRow?.IsImmutableLocked == true)
+            return (false, "Bảng lương đã khóa cứng CFO (bất biến SHA-256), không thể tính lại.", id);
         if (run.Closed) return (false, "Bảng lương đã chốt sổ — cần mở lại kỳ lương trước khi tính lại.", id);
         if (!DateTime.TryParseExact(run.Period + "-01", "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var monthStart))
             return (false, "Kỳ không hợp lệ (yyyy-MM).", id);
@@ -1052,6 +1055,9 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
     {
         var p = await db.PayrollRuns.FirstOrDefaultAsync(x => x.Id == id);
         if (p == null) return (false, "Không tìm thấy bảng lương.");
+        var lockRow = await db.PayrollLockApprovals.AsNoTracking().FirstOrDefaultAsync(x => x.PayrollRunId == id);
+        if (lockRow?.IsImmutableLocked == true)
+            return (false, "Bảng lương đã khóa cứng CFO (bất biến SHA-256), không thể mở lại.");
         if (!p.Closed) return (false, "Bảng lương đang mở.");
         if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length < 5)
             return (false, "Cần nhập lý do mở lại kỳ bảng lương (>= 5 ký tự).");

@@ -1,13 +1,210 @@
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { api, downloadExport, exportCurrentTable, fmtDate, fmtMoney } from '../api'
-import { Badge, DataTablePager, EnterpriseDonutChart, Flash, HorizontalBarChart, Icon } from '../components/EnterprisePrimitives'
-import { useVinaPageExport } from '../vinacore-ui/index.js'
+import { Badge, DataTablePager, DetailDrawer, EnterpriseDonutChart, Field, Flash, HorizontalBarChart, Icon, Modal } from '../components/EnterprisePrimitives'
+import { VinaSavedViewsBar, useVinaPageExport } from '../vinacore-ui/index.js'
+
+function DrilldownDrawer({ query, period, onClose, onNavigateEmployee }) {
+  const [data, setData] = useState(null)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(15)
+  const [loading, setLoading] = useState(false)
+  const [err, setErr] = useState('')
+
+  const fetchDrilldown = useCallback((p = 1, ps = pageSize) => {
+    if (!query) return
+    setLoading(true)
+    setErr('')
+    api.biDrilldown({
+      metric: query.metric,
+      dimension: query.dimension,
+      value: query.value,
+      period: period || '',
+      page: p,
+      pageSize: ps
+    })
+      .then(r => { setData(r.data); setPage(r.data?.page || p) })
+      .catch(e => setErr(e.message || 'Không tải được dữ liệu drill-down.'))
+      .finally(() => setLoading(false))
+  }, [query, period, pageSize])
+
+  useEffect(() => {
+    if (query) fetchDrilldown(1, pageSize)
+    else setData(null)
+  }, [query, period])
+
+  if (!query) return null
+
+  const items = data?.items || []
+  return (
+    <DetailDrawer
+      open={Boolean(query)}
+      onClose={onClose}
+      badge={<span className="detail-code-pill">BI DRILL-DOWN</span>}
+      title={data?.title || `${query.dimension}: ${query.value}`}
+      subtitle={`Kỳ ${data?.period || period || 'hiện tại'} · ${data?.summary?.count ?? items.length} bản ghi`}
+      footer={
+        <>
+          <div className="muted">Tổng giá trị: <b>{fmtMoney(data?.summary?.totalAmount || 0)}</b></div>
+          <button type="button" className="btn gray sm" onClick={onClose}>Đóng</button>
+        </>
+      }
+    >
+      {err && <Flash msg={{ ok: false, text: err }} onClose={() => setErr('')} />}
+      {data?.summary && (
+        <div className="detail-section">
+          <div className="detail-kv-grid">
+            <div className="detail-kv"><div className="detail-kv-label">Số bản ghi</div><div className="detail-kv-val tnum">{data.summary.count}</div></div>
+            <div className="detail-kv"><div className="detail-kv-label">Tổng cộng / Trung bình</div><div className="detail-kv-val tnum"><b>{fmtMoney(data.summary.totalAmount)}</b> (TB {fmtMoney(data.summary.avgAmount)})</div></div>
+          </div>
+        </div>
+      )}
+      <div className="card" style={{ padding: 0, marginBottom: 0 }}>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Mã NV</th><th>Nhân viên</th><th>Phòng ban</th><th className="right">Giá trị</th></tr>
+            </thead>
+            <tbody>
+              {loading && <tr><td colSpan={4} className="muted center" style={{ padding: 20 }}>Đang tải dữ liệu chi tiết…</td></tr>}
+              {!loading && items.map((row, idx) => (
+                <tr key={idx} className={row.employeeId ? 'clickable' : undefined} onClick={() => row.employeeId && onNavigateEmployee(row.employeeId)}>
+                  <td className="mono">{row.code || '—'}</td>
+                  <td><b>{row.fullName || '—'}</b>{row.bracket ? <div className="muted">{row.bracket}</div> : row.changeType ? <div className="muted">{row.changeType}</div> : null}</td>
+                  <td className="muted">{row.department || '—'}</td>
+                  <td className="right tnum"><b style={{ color: 'var(--brand)' }}>{fmtMoney(row.amount ?? row.baseSalary ?? 0)}</b></td>
+                </tr>
+              ))}
+              {!loading && items.length === 0 && (
+                <tr><td colSpan={4} className="muted center" style={{ padding: 20 }}>Không có bản ghi chi tiết cho phân khúc này.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        {data && (
+          <DataTablePager
+            page={page}
+            pageSize={pageSize}
+            totalCount={data.totalCount || items.length}
+            onPageChange={(p) => fetchDrilldown(p, pageSize)}
+            onPageSizeChange={(ps) => { setPageSize(ps); fetchDrilldown(1, ps) }}
+          />
+        )}
+      </div>
+    </DetailDrawer>
+  )
+}
+
+function ShareSnapshotModal({ open, onClose, period, tab }) {
+  const [title, setTitle] = useState(`Báo cáo BI Nhân sự Kỳ ${period || 'hiện tại'}`)
+  const [expiresInDays, setExpiresInDays] = useState(7)
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState(null)
+  const [err, setErr] = useState('')
+  const [copied, setCopied] = useState(false)
+
+  useEffect(() => {
+    if (open) {
+      setTitle(`Báo cáo BI Nhân sự Kỳ ${period || 'hiện tại'}`)
+      setResult(null)
+      setErr('')
+      setCopied(false)
+    }
+  }, [open, period])
+
+  if (!open) return null
+
+  const handleCreate = async () => {
+    setBusy(true)
+    setErr('')
+    try {
+      const r = await api.createBiSnapshot({
+        viewId: `bi-${tab}`,
+        title,
+        filtersJson: JSON.stringify({ period, tab }),
+        expiresInDays: Number(expiresInDays)
+      })
+      setResult(r.data)
+    } catch (e) {
+      setErr(e.message || 'Tạo liên kết chia sẻ thất bại.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const fullShareUrl = result ? `${window.location.origin}${result.shareUrl}` : ''
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(fullShareUrl)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch { /* ignore */ }
+  }
+
+  return (
+    <Modal
+      title="Chia sẻ Bản chụp Báo cáo BI (Read-Only)"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn gray sm" onClick={onClose}>Đóng</button>
+          {!result && (
+            <button type="button" className="btn sm" disabled={busy} onClick={handleCreate}>
+              {busy ? 'Đang ký HMAC…' : 'Tạo liên kết chia sẻ'}
+            </button>
+          )}
+        </>
+      }
+    >
+      {err && <Flash msg={{ ok: false, text: err }} />}
+      {!result ? (
+        <div style={{ display: 'grid', gap: 12 }}>
+          <Field label="Tiêu đề bản chụp báo cáo">
+            <input value={title} onChange={e => setTitle(e.target.value)} />
+          </Field>
+          <Field label="Thời hạn hiệu lực liên kết (tự hết hạn)">
+            <select value={expiresInDays} onChange={e => setExpiresInDays(Number(e.target.value))}>
+              <option value={1}>1 ngày (24 giờ)</option>
+              <option value={7}>7 ngày (Khuyên dùng)</option>
+              <option value={30}>30 ngày</option>
+            </select>
+          </Field>
+          <div className="muted">
+            Liên kết được ký số HMAC-SHA256, chỉ cho phép xem (Read-Only) số liệu chụp tại thời điểm tạo và tự động vô hiệu sau khi hết hạn.
+          </div>
+        </div>
+      ) : (
+        <div style={{ display: 'grid', gap: 12 }}>
+          <div style={{ padding: 12, borderRadius: 10, background: 'var(--ok-bg)', border: '1px solid var(--ok-border)', color: '#065f46' }}>
+            <b>Đã tạo liên kết chia sẻ có chữ ký bảo mật!</b>
+            <div className="muted">Hết hạn lúc: {new Date(result.expiresAtUtc).toLocaleString('vi-VN')}</div>
+          </div>
+          <Field label="Liên kết chia sẻ Read-Only">
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input readOnly className="mono" value={fullShareUrl} />
+              <button type="button" className="btn sm" onClick={copyLink}>{copied ? 'Đã chép ✓' : 'Sao chép'}</button>
+            </div>
+          </Field>
+          <div>
+            <Link to={result.shareUrl} className="btn ghost sm" onClick={onClose}>Mở thử Snapshot →</Link>
+          </div>
+        </div>
+      )}
+    </Modal>
+  )
+}
 
 export function ReportsBI({ initialTab = 'ctc' }) {
+  const loc = useLocation()
+  const navigate = useNavigate()
   const [tab, setTab] = useState(initialTab)
   const [period, setPeriod] = useState('')
+  const [deptFilter, setDeptFilter] = useState('')
   const [rep, setRep] = useState(null)
   const [comp, setComp] = useState(null)
+  const [snapshotMeta, setSnapshotMeta] = useState(null)
+  const [drillQuery, setDrillQuery] = useState(null)
+  const [shareOpen, setShareOpen] = useState(false)
   const [audits, setAudits] = useState([])
   const [auditTotal, setAuditTotal] = useState(0)
   const [auditPage, setAuditPage] = useState(1)
@@ -21,7 +218,26 @@ export function ReportsBI({ initialTab = 'ctc' }) {
 
   useEffect(() => { setTab(initialTab) }, [initialTab])
 
+  const snapshotToken = (() => {
+    try { return new URLSearchParams(loc.search).get('snapshot') || '' } catch { return '' }
+  })()
+
   const load = (p = period) => {
+    if (snapshotToken) {
+      api.getBiSnapshot(snapshotToken).then(r => {
+        const snap = r.data
+        setSnapshotMeta(snap)
+        if (snap?.data?.payrollCost) {
+          setRep(snap.data.payrollCost)
+          setPeriod(snap.data.payrollCost.period || '')
+        }
+        if (snap?.data?.bhxhPit) {
+          setComp(snap.data.bhxhPit)
+        }
+      }).catch(e => setMsg({ ok: false, text: e.message || 'Liên kết Snapshot không hợp lệ hoặc đã hết hạn.' }))
+      return
+    }
+    setSnapshotMeta(null)
     api.payrollCostReport(p).then(r => {
       setRep(r.data)
       if (!p && r.data?.period) setPeriod(r.data.period)
@@ -42,7 +258,7 @@ export function ReportsBI({ initialTab = 'ctc' }) {
     }).catch(() => {})
   }
 
-  useEffect(() => { load(period) }, [])
+  useEffect(() => { load(period) }, [snapshotToken])
   useEffect(() => { loadAudits(auditPage, auditPageSize) }, [auditPage, auditPageSize])
 
   const activePeriod = rep?.period || comp?.period || period || ''
@@ -96,7 +312,7 @@ export function ReportsBI({ initialTab = 'ctc' }) {
     { label: 'Thuế TNCN', value: Math.round(rep.totalPit / 1000000 * 10) / 10, color: '#dc2626' }
   ]
 
-  const lines = rep.lines || []
+  const lines = (rep.lines || []).filter(l => !deptFilter || l.deptName === deptFilter)
   const pagedLines = lines.slice((page - 1) * pageSize, page * pageSize)
 
   const compLines = comp?.lines || []
@@ -107,11 +323,46 @@ export function ReportsBI({ initialTab = 'ctc' }) {
       <div className="toolbar">
         <div>
           <h1>Báo cáo BI Chi phí Nhân sự, BHXH &amp; Thuế TNCN — Kỳ {rep.period}</h1>
-          <div className="muted">Phân tích Total Cost to Company, D02-LT BHXH/BHYT/BHTN, Biểu 05/KK-TNCN &amp; Nhật ký Kiểm toán.</div>
+          <div className="muted">Phân tích Total Cost to Company, D02-LT BHXH/BHYT/BHTN, Biểu 05/KK-TNCN · Bấm vào biểu đồ để Drill-Down chi tiết.</div>
         </div>
         <div className="sp" />
-        <input type="month" value={period} onChange={e => { setPeriod(e.target.value); load(e.target.value) }} style={{ maxWidth: 155 }} />
+        {!snapshotMeta && (
+          <>
+            <input type="month" value={period} onChange={e => { setPeriod(e.target.value); load(e.target.value) }} style={{ maxWidth: 155 }} />
+            <button type="button" className="btn ghost sm" onClick={() => setShareOpen(true)}>Chia sẻ Snapshot</button>
+          </>
+        )}
       </div>
+
+      {snapshotMeta && (
+        <div className="flash ok" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <span>
+            <b>Bản chụp BI chia sẻ (Read-Only):</b> {snapshotMeta.title} · Tạo bởi {snapshotMeta.createdBy} · Lượt xem: {snapshotMeta.viewCount} · Hết hạn: {new Date(snapshotMeta.expiresAtUtc).toLocaleString('vi-VN')}
+          </span>
+          <button type="button" className="btn xs ghost" onClick={() => navigate('/reports')}>Quay về báo cáo trực tiếp</button>
+        </div>
+      )}
+
+      {!snapshotMeta && (
+        <VinaSavedViewsBar
+          appCode="minihr"
+          screenKey="bi-reports"
+          apiBaseUrl="/api/v1/saved-views"
+          currentFilters={{ tab, period, deptFilter }}
+          defaultViews={[
+            { id: 'bi-ctc', name: 'Tổng quan CTC', filters: { tab: 'ctc', deptFilter: '' } },
+            { id: 'bi-bhxh', name: 'BHXH & Thuế TNCN', filters: { tab: 'bhxh', deptFilter: '' } },
+            { id: 'bi-audit', name: 'Nhật ký Kiểm toán', filters: { tab: 'audit', deptFilter: '' } }
+          ]}
+          onApplyView={(f) => {
+            if (f?.tab) setTab(f.tab)
+            if (f?.period && f.period !== period) { setPeriod(f.period); load(f.period) }
+            setDeptFilter(f?.deptFilter || '')
+            setPage(1)
+          }}
+          onResetFilters={() => { setDeptFilter(''); setTab('ctc'); setPage(1) }}
+        />
+      )}
 
       <div className="hr-tabs">
         <button type="button" className={`hr-tab ${tab === 'ctc' ? 'active' : ''}`} onClick={() => setTab('ctc')}>Chi phí CTC &amp; Biến động</button>
@@ -140,12 +391,29 @@ export function ReportsBI({ initialTab = 'ctc' }) {
 
           <div className="charts-grid">
             <div className="card">
-              <div className="card-header"><h2 className="card-title">Phân bổ Total CTC theo Phòng ban</h2><span className="muted">{deptBars.length} bộ phận</span></div>
-              <HorizontalBarChart data={deptBars} valueFmt={v => Math.round(v / 1000000).toLocaleString('vi-VN') + 'M'} unit="" />
+              <div className="card-header"><h2 className="card-title">Phân bổ Total CTC theo Phòng ban</h2><span className="muted">{deptBars.length} bộ phận · Bấm để drill-down</span></div>
+              <HorizontalBarChart
+                data={deptBars}
+                valueFmt={v => Math.round(v / 1000000).toLocaleString('vi-VN') + 'M'}
+                unit=""
+                selectedValue={drillQuery?.dimension === 'department' ? drillQuery.value : deptFilter}
+                onBarClick={(d) => {
+                  setDeptFilter(prev => prev === d.label ? '' : d.label)
+                  setDrillQuery({ metric: 'ctc', dimension: 'department', value: d.code || d.label })
+                }}
+              />
             </div>
             <div className="card">
-              <div className="card-header"><h2 className="card-title">Cơ cấu Nghĩa vụ BHXH &amp; Thuế (Triệu đ)</h2><span className="muted">Tổng hợp kỳ {rep.period}</span></div>
-              <EnterpriseDonutChart slices={taxSlices} centerLabel="Triệu VNĐ" />
+              <div className="card-header"><h2 className="card-title">Cơ cấu Nghĩa vụ BHXH &amp; Thuế (Triệu đ)</h2><span className="muted">Bấm lát cắt để drill-down</span></div>
+              <EnterpriseDonutChart
+                slices={taxSlices}
+                centerLabel="Triệu VNĐ"
+                selectedLabel={drillQuery?.dimension === 'obligation' ? drillQuery.value : null}
+                onSliceClick={(s) => {
+                  const metric = s.label.includes('BHXH') ? 'bhxh' : s.label.includes('BHYT') ? 'bhyt' : s.label.includes('BHTN') ? 'bhtn' : 'pit'
+                  setDrillQuery({ metric, dimension: 'obligation', value: s.label })
+                }}
+              />
               <div style={{ marginTop: 14, paddingTop: 10, borderTop: '1px solid #f1f5f9', fontSize: 12.5, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
                 <span>Chấm công kỳ: <b style={{ color: 'var(--ok)' }}>{rep.presentCount} đúng giờ</b> · <b style={{ color: 'var(--warn)' }}>{rep.lateCount} muộn</b> · <b style={{ color: 'var(--err)' }}>{rep.absentCount} vắng</b></span>
               </div>
@@ -245,8 +513,13 @@ export function ReportsBI({ initialTab = 'ctc' }) {
           </div>
 
           <div className="card">
-            <div className="card-header"><h2 className="card-title">Phân bố Nhân sự theo Bậc Thuế TNCN (Biểu Lũy tiến 7 bậc)</h2><span className="muted">Kỳ {comp.period}</span></div>
-            <HorizontalBarChart data={(comp.bracketDistribution || []).map(b => ({ code: `B${b.bracket}`, label: b.label, value: b.employeeCount }))} unit="NV" />
+            <div className="card-header"><h2 className="card-title">Phân bố Nhân sự theo Bậc Thuế TNCN (Biểu Lũy tiến 7 bậc)</h2><span className="muted">Kỳ {comp.period} · Bấm để drill-down</span></div>
+            <HorizontalBarChart
+              data={(comp.bracketDistribution || []).map(b => ({ code: `B${b.bracket}`, label: b.label, value: b.employeeCount }))}
+              unit="NV"
+              selectedValue={drillQuery?.dimension === 'bracket' ? drillQuery.value : null}
+              onBarClick={(b) => setDrillQuery({ metric: 'pit_bracket', dimension: 'bracket', value: b.code })}
+            />
           </div>
 
           <div className="card" style={{ padding: 0 }}>
@@ -312,6 +585,19 @@ export function ReportsBI({ initialTab = 'ctc' }) {
             onPageSizeChange={ps => { setAuditPageSize(ps); setAuditPage(1) }} />
         </div>
       )}
+
+      <DrilldownDrawer
+        query={drillQuery}
+        period={activePeriod}
+        onClose={() => setDrillQuery(null)}
+        onNavigateEmployee={(empId) => { setDrillQuery(null); navigate(`/employees/${empId}`) }}
+      />
+      <ShareSnapshotModal
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        period={activePeriod}
+        tab={tab}
+      />
     </>
   )
 }

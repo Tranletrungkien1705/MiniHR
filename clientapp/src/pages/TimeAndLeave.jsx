@@ -1,7 +1,16 @@
 import React, { useEffect, useState } from 'react'
 import { api, exportCurrentTable, fmtDate, fmtMoney, LEAVETYPES, LEAVESESSIONS, LSTATUS, OTTYPES, OTSTATUS, vnPeriodIso, vnTodayIso } from '../api'
-import { Badge, DataTablePager, DetailDrawer, Field, Flash, Icon, Modal, WorkflowStepper } from '../components/EnterprisePrimitives'
-import { useVinaPageExport } from '../vinacore-ui/index.js'
+import { Badge, DataTablePager, DetailDrawer, Field, Flash, Icon, Modal, ShiftConflictAlert, WorkflowStepper } from '../components/EnterprisePrimitives'
+import { VinaFloatingBulkBar, useVinaPageExport } from '../vinacore-ui/index.js'
+
+function buildVnUtcWindow(fromIso, toIso, startTime = '08:00', endTime = '17:30') {
+  const f = fromIso || vnTodayIso()
+  const t = toIso || f
+  const startUtc = new Date(`${f}T${startTime}:00+07:00`).toISOString()
+  const endDateObj = new Date(`${t}T${endTime}:00+07:00`)
+  if (endTime <= startTime) endDateObj.setDate(endDateObj.getDate() + 1)
+  return { startUtc, endUtc: endDateObj.toISOString() }
+}
 
 export function Attendance() {
   const [emps, setEmps] = useState([])
@@ -318,10 +327,26 @@ export function Attendance() {
   )
 }
 
-export function LeaveDrawer({ item, onClose, onApprove, onCancel }) {
+export function LeaveDrawer({ item, onClose, onApprove, onAdvanceApproval, onCancel }) {
+  const [comment, setComment] = useState('')
+  const [busyDecision, setBusyDecision] = useState('')
+  useEffect(() => { setComment(''); setBusyDecision('') }, [item?.id])
   if (!item) return null
   const stepIdx = item.status === 0 ? 1 : item.status === 3 ? 2 : 3
   const step3Label = item.status === 2 ? 'Đã từ chối' : item.status === 4 ? 'Đã hủy/Thu hồi' : 'Đã duyệt'
+  const runDecision = async (decision, fallbackOk, fallbackLevel) => {
+    setBusyDecision(decision)
+    try {
+      if (typeof onAdvanceApproval === 'function') {
+        await onAdvanceApproval(item.id, decision, comment)
+      } else if (typeof onApprove === 'function') {
+        await onApprove(item.id, fallbackOk, fallbackLevel)
+      }
+    } finally {
+      setBusyDecision('')
+    }
+  }
+  const history = Array.isArray(item.approvalHistory) ? item.approvalHistory : []
   return (
     <DetailDrawer open={Boolean(item)} onClose={onClose}
       badge={<span className="detail-code-pill">LEAVE #{item.id}</span>}
@@ -336,13 +361,18 @@ export function LeaveDrawer({ item, onClose, onApprove, onCancel }) {
             )}
           </div>
           {(item.status === 0 || item.status === 3) && (
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" className="btn danger sm" onClick={() => onApprove(item.id, false, item.status === 0 ? 1 : 2)}>Từ chối</button>
-              {item.status === 0 && (
-                <button type="button" className="btn success sm" onClick={() => onApprove(item.id, true, 1)}>Duyệt C1</button>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button type="button" className="btn danger sm" disabled={!!busyDecision} onClick={() => runDecision('Reject', false, item.status === 0 ? 1 : 2)}>Từ chối</button>
+              {typeof onAdvanceApproval === 'function' && (
+                <>
+                  <button type="button" className="btn ghost sm" disabled={!!busyDecision} onClick={() => runDecision('Return', false, 1)}>Trả lại</button>
+                  {item.status === 0 && (
+                    <button type="button" className="btn ghost sm" disabled={!!busyDecision} onClick={() => runDecision('Escalate', true, 1)}>Chuyển cấp</button>
+                  )}
+                </>
               )}
-              <button type="button" className="btn sm" onClick={() => onApprove(item.id, true, 2)}>
-                {item.status === 3 ? 'Duyệt C2 (HR/GĐ)' : 'Duyệt hoàn tất'}
+              <button type="button" className="btn success sm" disabled={!!busyDecision} onClick={() => runDecision('Approve', true, item.status === 0 ? 1 : 2)}>
+                {item.status === 0 ? 'Duyệt C1 / Tiếp' : 'Duyệt C2 (HR/GĐ)'}
               </button>
             </div>
           )}
@@ -361,8 +391,34 @@ export function LeaveDrawer({ item, onClose, onApprove, onCancel }) {
           <div className="detail-kv"><div className="detail-kv-label">Duyệt Cấp 1</div><div className="detail-kv-val">{item.approverL1 || 'Chưa duyệt'}</div></div>
           <div className="detail-kv"><div className="detail-kv-label">Duyệt Cấp 2 (HR)</div><div className="detail-kv-val">{item.approverL2 || 'Chưa duyệt'}</div></div>
           <div className="detail-kv full"><div className="detail-kv-label">Lý do</div><div className="detail-kv-val">{item.reason || 'Không ghi chú'}</div></div>
+          {item.rejectReason && (
+            <div className="detail-kv full"><div className="detail-kv-label">Ghi chú xử lý / Trả lại</div><div className="detail-kv-val">{item.rejectReason}</div></div>
+          )}
         </div>
       </div>
+      {(item.status === 0 || item.status === 3) && typeof onAdvanceApproval === 'function' && (
+        <div className="detail-section" style={{ padding: '12px 14px' }}>
+          <Field label="Nhận xét phê duyệt / Lý do trả lại / Chuyển cấp">
+            <input value={comment} onChange={e => setComment(e.target.value)} placeholder="VD: Đồng ý nghỉ phép, đã bàn giao công việc..." />
+          </Field>
+        </div>
+      )}
+      {history.length > 0 && (
+        <div className="detail-section">
+          <div className="detail-section-head"><span>Nhật ký Phê duyệt Đa cấp ({history.length})</span></div>
+          <div style={{ padding: '10px 14px', display: 'grid', gap: 8 }}>
+            {history.map(h => (
+              <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, paddingBottom: 6, borderBottom: '1px solid #f1f5f9', fontSize: 12.5 }}>
+                <div>
+                  <b>#{h.stepOrder} · {h.stepName}</b>
+                  <div className="muted">{h.actor} ({h.actorRole}){h.comment ? ` — "${h.comment}"` : ''}</div>
+                </div>
+                <Badge text={h.decision} css={h.decision === 'Reject' ? 'danger' : h.decision === 'Return' ? 'warning' : 'success'} />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </DetailDrawer>
   )
 }
@@ -377,12 +433,15 @@ export function Leaves() {
   const [msg, setMsg] = useState(null)
   const [show, setShow] = useState(false)
   const [openItem, setOpenItem] = useState(null)
+  const [selectedIds, setSelectedIds] = useState([])
+  const [bulkBusy, setBulkBusy] = useState(false)
 
   const load = (p = page, ps = pageSize) => {
     api.leaves({ status: status === '' ? null : Number(status), q, page: p, pageSize: ps }).then(r => {
       const d = r.data
       if (d?.items) { setRows(d.items); setTotalCount(d.totalCount); setPage(d.page) }
       else { setRows(d || []); setTotalCount((d || []).length) }
+      setSelectedIds([])
     }).catch(e => setMsg({ ok: false, text: e.message }))
   }
 
@@ -396,6 +455,32 @@ export function Leaves() {
       load(page, pageSize)
     } catch (e) { setMsg({ ok: false, text: e.message }) }
   }
+
+  const advanceApproval = async (id, decision, comment) => {
+    try {
+      const r = await api.advanceLeaveApproval(id, { decision, comment })
+      setMsg({ ok: true, text: r.data.msg })
+      setOpenItem(null)
+      load(page, pageSize)
+    } catch (e) { setMsg({ ok: false, text: e.message }) }
+  }
+
+  const handleBulkDecision = async (decision) => {
+    if (selectedIds.length === 0) return
+    setBulkBusy(true)
+    try {
+      const r = await api.bulkLeaveAction({ ids: selectedIds, decision })
+      setMsg({ ok: true, text: r.data.message })
+      setSelectedIds([])
+      load(page, pageSize)
+    } catch (e) {
+      setMsg({ ok: false, text: e.message })
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
+  const toggleSelect = (id) => setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
 
   const cancelLeave = async (id) => {
     try {
@@ -428,8 +513,8 @@ export function Leaves() {
     <>
       <div className="toolbar">
         <div>
-          <h1>Quản lý Đơn nghỉ phép (Duyệt đa cấp & 0.5 ngày)</h1>
-          <div className="muted">Tự động trừ cuối tuần, chặn trùng lịch, hỗ trợ nghỉ nửa ngày, duyệt C1→C2 và thu hồi hoàn phép.</div>
+          <h1>Hàng đợi Phê duyệt Nghỉ phép Đa cấp (C1 → C2)</h1>
+          <div className="muted">Tự động trừ cuối tuần, cảnh báo xung đột ca, hỗ trợ duyệt / chuyển cấp / trả lại &amp; duyệt hàng loạt.</div>
         </div>
         <div className="sp" />
         <input style={{ maxWidth: 185 }} placeholder="Tìm NV / lý do…" value={q} onChange={e => setQ(e.target.value)}
@@ -444,10 +529,32 @@ export function Leaves() {
       <div className="card" style={{ padding: 0 }}>
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Nhân viên</th><th>Loại phép</th><th>Ca</th><th>Thời gian</th><th className="right">Ngày công</th><th>Lý do</th><th>Trạng thái</th><th className="right">Thao tác</th></tr></thead>
+            <thead>
+              <tr>
+                <th style={{ width: 34 }}>
+                  <input
+                    type="checkbox"
+                    aria-label="Chọn tất cả đơn nghỉ phép"
+                    style={{ width: 15, height: 15 }}
+                    checked={rows.length > 0 && rows.every(l => selectedIds.includes(l.id))}
+                    onChange={e => setSelectedIds(e.target.checked ? rows.map(l => l.id) : [])}
+                  />
+                </th>
+                <th>Nhân viên</th><th>Loại phép</th><th>Ca</th><th>Thời gian</th><th className="right">Ngày công</th><th>Lý do</th><th>Trạng thái</th><th className="right">Thao tác</th>
+              </tr>
+            </thead>
             <tbody>
               {rows.map(l => (
                 <tr key={l.id} className="clickable" onClick={() => setOpenItem(l)}>
+                  <td onClick={e => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      aria-label={`Chọn đơn #${l.id}`}
+                      style={{ width: 15, height: 15 }}
+                      checked={selectedIds.includes(l.id)}
+                      onChange={() => toggleSelect(l.id)}
+                    />
+                  </td>
                   <td><b>{l.employee}</b><div className="muted mono">{l.employeeCode || ''}</div></td>
                   <td>{l.type}</td>
                   <td className="muted">{l.sessionText || 'Cả ngày'}</td>
@@ -458,10 +565,11 @@ export function Leaves() {
                   <td className="right" onClick={e => e.stopPropagation()}>
                     {(l.status === 0 || l.status === 3) ? (
                       <div style={{ display: 'inline-flex', gap: 5 }}>
-                        <button type="button" className="btn xs success" onClick={() => approve(l.id, true, l.status === 0 ? 1 : 2)}>
+                        <button type="button" className="btn xs success" onClick={() => advanceApproval(l.id, 'Approve', '')}>
                           {l.status === 0 ? 'Duyệt C1' : 'Duyệt C2'}
                         </button>
-                        <button type="button" className="btn xs gray" onClick={() => approve(l.id, false, l.status === 0 ? 1 : 2)}>Từ chối</button>
+                        <button type="button" className="btn xs ghost" onClick={() => advanceApproval(l.id, 'Return', 'Trả lại bổ sung')}>Trả lại</button>
+                        <button type="button" className="btn xs gray" onClick={() => advanceApproval(l.id, 'Reject', '')}>Từ chối</button>
                       </div>
                     ) : l.status === 1 ? (
                       <button type="button" className="btn xs warn" onClick={() => cancelLeave(l.id)}>Thu hồi</button>
@@ -469,14 +577,25 @@ export function Leaves() {
                   </td>
                 </tr>
               ))}
-              {rows.length === 0 && <tr><td colSpan={8} className="muted center" style={{ padding: 24 }}>Chưa có đơn nghỉ phép.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={9} className="muted center" style={{ padding: 24 }}>Chưa có đơn nghỉ phép.</td></tr>}
             </tbody>
           </table>
         </div>
         <DataTablePager page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage}
           onPageSizeChange={ps => { setPageSize(ps); setPage(1) }} />
       </div>
-      <LeaveDrawer item={openItem} onClose={() => setOpenItem(null)} onApprove={approve} onCancel={cancelLeave} />
+      <VinaFloatingBulkBar
+        selectedCount={selectedIds.length}
+        totalCount={rows.length}
+        unitLabel="đơn nghỉ phép"
+        onSelectAll={() => setSelectedIds(rows.map(l => l.id))}
+        onClearSelection={() => setSelectedIds([])}
+        actions={[
+          { key: 'approve', label: 'Duyệt hàng loạt', variant: 'primary', loading: bulkBusy, onClick: () => handleBulkDecision('Approve') },
+          { key: 'reject', label: 'Từ chối hàng loạt', variant: 'danger', loading: bulkBusy, onClick: () => handleBulkDecision('Reject') }
+        ]}
+      />
+      <LeaveDrawer item={openItem} onClose={() => setOpenItem(null)} onApprove={approve} onAdvanceApproval={advanceApproval} onCancel={cancelLeave} />
       {show && <LeaveForm onClose={() => setShow(false)} onSaved={() => { setShow(false); setMsg({ ok: true, text: 'Đã gửi đơn nghỉ phép.' }); load(1, pageSize) }} />}
     </>
   )
@@ -487,6 +606,8 @@ function LeaveForm({ onClose, onSaved }) {
   const today = vnTodayIso()
   const [f, setF] = useState({ employeeId: '', type: 0, session: 0, fromDate: today, toDate: today, reason: '' })
   const [err, setErr] = useState('')
+  const [conflict, setConflict] = useState(null)
+  const [checkingConflict, setCheckingConflict] = useState(false)
 
   useEffect(() => {
     api.employees().then(r => {
@@ -494,6 +615,22 @@ function LeaveForm({ onClose, onSaved }) {
       if (r.data?.[0]) setF(s => ({ ...s, employeeId: r.data[0].id }))
     }).catch(e => setErr(e.message))
   }, [])
+
+  useEffect(() => {
+    if (!f.employeeId || !f.fromDate) return
+    let alive = true
+    const sess = Number(f.session)
+    const st = sess === 2 ? '13:30' : '08:00'
+    const en = sess === 1 ? '12:00' : '17:30'
+    const toD = sess !== 0 ? f.fromDate : (f.toDate || f.fromDate)
+    const { startUtc, endUtc } = buildVnUtcWindow(f.fromDate, toD, st, en)
+    setCheckingConflict(true)
+    api.validateShiftConflicts({ employeeId: Number(f.employeeId), startUtc, endUtc })
+      .then(r => { if (alive) setConflict(r.data) })
+      .catch(() => { if (alive) setConflict(null) })
+      .finally(() => { if (alive) setCheckingConflict(false) })
+    return () => { alive = false }
+  }, [f.employeeId, f.fromDate, f.toDate, f.session])
 
   const save = async () => {
     try {
@@ -509,6 +646,7 @@ function LeaveForm({ onClose, onSaved }) {
   return (
     <Modal title="Tạo đơn nghỉ phép" onClose={onClose} footer={<><button type="button" className="btn gray sm" onClick={onClose}>Hủy</button><button type="button" className="btn sm" onClick={save}>Gửi đơn</button></>}>
       {err && <Flash msg={{ ok: false, text: err }} />}
+      <ShiftConflictAlert result={conflict} loading={checkingConflict} />
       <div className="form-grid">
         <Field label="Nhân viên"><select value={f.employeeId} onChange={e => setF({ ...f, employeeId: e.target.value })}>{emps.length === 0 ? <option value="">— Chưa có nhân viên —</option> : emps.map(e => <option key={e.id} value={e.id}>{e.fullName} ({e.code}) — còn {e.leaveBalanceDays ?? e.annualLeaveDays}d</option>)}</select></Field>
         <Field label="Loại phép"><select value={f.type} onChange={e => setF({ ...f, type: e.target.value })}>{LEAVETYPES.map((t, i) => <option key={i} value={i}>{t}</option>)}</select></Field>
@@ -876,9 +1014,25 @@ function BulkAssignShiftModal({ shifts, emps, onClose, onSaved }) {
   const [fromDate, setFromDate] = useState(today)
   const [toDate, setToDate] = useState(today)
   const [err, setErr] = useState('')
+  const [conflict, setConflict] = useState(null)
+  const [checkingConflict, setCheckingConflict] = useState(false)
 
   useEffect(() => { if (!shiftId && shifts[0]) setShiftId(shifts[0].id) }, [shifts])
   useEffect(() => { if (empIds.length === 0 && emps.length > 0) setEmpIds(emps.slice(0, 3).map(e => e.id)) }, [emps])
+
+  useEffect(() => {
+    const firstEmp = empIds[0]
+    const sh = shifts.find(s => String(s.id) === String(shiftId))
+    if (!firstEmp || !sh || !fromDate) { setConflict(null); return }
+    let alive = true
+    const { startUtc, endUtc } = buildVnUtcWindow(fromDate, toDate || fromDate, sh.startTime || '08:00', sh.endTime || '17:30')
+    setCheckingConflict(true)
+    api.validateShiftConflicts({ employeeId: Number(firstEmp), startUtc, endUtc })
+      .then(r => { if (alive) setConflict(r.data) })
+      .catch(() => { if (alive) setConflict(null) })
+      .finally(() => { if (alive) setCheckingConflict(false) })
+    return () => { alive = false }
+  }, [shiftId, empIds, fromDate, toDate, shifts])
 
   const toggleEmp = (id) => setEmpIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
   const save = async () => {
@@ -892,6 +1046,7 @@ function BulkAssignShiftModal({ shifts, emps, onClose, onSaved }) {
   return (
     <Modal title="Phân ca hàng loạt" onClose={onClose} footer={<><button type="button" className="btn gray sm" onClick={onClose}>Hủy</button><button type="button" className="btn sm" onClick={save}>Áp dụng phân ca</button></>}>
       {err && <Flash msg={{ ok: false, text: err }} />}
+      <ShiftConflictAlert result={conflict} loading={checkingConflict} />
       <div className="form-grid">
         <Field label="Chọn ca làm việc"><select value={shiftId} onChange={e => setShiftId(e.target.value)}>{shifts.length === 0 ? <option value="">— Chưa có ca làm việc —</option> : shifts.map(s => <option key={s.id} value={s.id}>{s.code} — {s.name} ({s.startTime}–{s.endTime})</option>)}</select></Field>
         <Field label="Chọn nhanh"><button type="button" className="btn ghost sm" onClick={() => setEmpIds(emps.map(e => e.id))}>Chọn tất cả ({emps.length} NV)</button></Field>

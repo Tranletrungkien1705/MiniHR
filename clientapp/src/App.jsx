@@ -9,8 +9,10 @@ import { EmployeeDetailPage } from './pages/EmployeeDetailPage'
 import { PayrollDetailPage } from './pages/PayrollDetailPage'
 import { ReportsBI } from './pages/ReportsBI'
 import { ChecklistsPage, PerformanceOKR, RecruitmentATS } from './pages/RecruitmentAndPerformance'
+import { EssPortalPage } from './pages/EssPortalPage'
 const HrComplianceEssPage = lazy(() => import('./pages/HrComplianceEssPage').then(m => ({ default: m.HrComplianceEssPage })))
 import {
+  VinaFloatingBulkBar,
   VinaNotifBell,
   VinaRowDetailHost,
   VinaCopilotDrawer,
@@ -70,6 +72,7 @@ const MODULES = [
     id: 'hr-compliance', label: 'BHXH 2024 · ESS · Khóa Lương', icon: 'finance',
     tierTitle: 'Luật BHXH 2024, ESS Mobile PIN & Khóa Lương 3 cấp',
     items: [
+      { to: '/ess', label: 'Cổng Nhân viên (ESS)', icon: 'users' },
       { to: '/hr-compliance', label: 'BHXH 2024 · ESS · Khóa Lương', icon: 'finance' }
     ]
   }
@@ -706,13 +709,33 @@ function Employees() {
   const [pageSize, setPageSize] = useState(15)
   const [totalCount, setTotalCount] = useState(0)
   const [msg, setMsg] = useState(null)
+  const [selectedIds, setSelectedIds] = useState([])
+  const [bulkBusy, setBulkBusy] = useState(false)
 
   const load = (p = page, ps = pageSize) => {
     api.employees({ q, deptId: dept || null, page: p, pageSize: ps }).then(r => {
       const d = r.data
       if (d?.items) { setRows(d.items); setTotalCount(d.totalCount); setPage(d.page) }
       else { setRows(d || []); setTotalCount((d || []).length) }
+      setSelectedIds([])
     }).catch(e => setMsg({ ok: false, text: e.message }))
+  }
+
+  const toggleSelect = (id) => setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
+
+  const handleBulkAction = async (action) => {
+    if (selectedIds.length === 0) return
+    setBulkBusy(true)
+    try {
+      const r = await api.bulkEmployeeAction({ ids: selectedIds, action })
+      setMsg({ ok: true, text: r.data?.message || 'Đã cập nhật hàng loạt.' })
+      setSelectedIds([])
+      load(page, pageSize)
+    } catch (e) {
+      setMsg({ ok: false, text: e.message })
+    } finally {
+      setBulkBusy(false)
+    }
   }
 
   useEffect(() => { load(page, pageSize) }, [dept, page, pageSize])
@@ -759,6 +782,15 @@ function Employees() {
           <table data-no-row-detail="true">
             <thead>
               <tr>
+                <th style={{ width: 34 }}>
+                  <input
+                    type="checkbox"
+                    aria-label="Chọn tất cả nhân viên"
+                    style={{ width: 15, height: 15 }}
+                    checked={rows.length > 0 && rows.every(e => selectedIds.includes(e.id))}
+                    onChange={ev => setSelectedIds(ev.target.checked ? rows.map(e => e.id) : [])}
+                  />
+                </th>
                 <th>Mã</th><th>Họ tên</th><th>Chức vụ</th><th>Phòng ban</th><th>Vùng / NPT</th>
                 <th className="right">Lương CB</th><th className="right">Lương BH</th><th>Trạng thái</th><th className="right">Thao tác</th>
               </tr>
@@ -771,6 +803,15 @@ function Employees() {
                   onClick={() => navigate(`/employees/${e.id}`)}
                   onDoubleClick={() => navigate(`/employees/${e.id}`)}
                 >
+                  <td onClick={ev => ev.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      aria-label={`Chọn nhân viên ${e.code}`}
+                      style={{ width: 15, height: 15 }}
+                      checked={selectedIds.includes(e.id)}
+                      onChange={() => toggleSelect(e.id)}
+                    />
+                  </td>
                   <td className="mono" onClick={ev => ev.stopPropagation()}>
                     <Link to={`/employees/${e.id}`} className="hr-link"><b>{e.code}</b></Link>
                   </td>
@@ -791,13 +832,25 @@ function Employees() {
                   </td>
                 </tr>
               ))}
-              {rows.length === 0 && <tr><td colSpan={9} className="muted center" style={{ padding: 24 }}>Chưa có nhân viên phù hợp.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={10} className="muted center" style={{ padding: 24 }}>Chưa có nhân viên phù hợp.</td></tr>}
             </tbody>
           </table>
         </div>
         <DataTablePager page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage}
           onPageSizeChange={ps => { setPageSize(ps); setPage(1) }} />
       </div>
+      <VinaFloatingBulkBar
+        selectedCount={selectedIds.length}
+        totalCount={rows.length}
+        unitLabel="nhân viên"
+        onSelectAll={() => setSelectedIds(rows.map(e => e.id))}
+        onClearSelection={() => setSelectedIds([])}
+        actions={[
+          { key: 'activate', label: 'Đang làm', variant: 'primary', loading: bulkBusy, onClick: () => handleBulkAction('Activate') },
+          { key: 'leave', label: 'Nghỉ phép', loading: bulkBusy, onClick: () => handleBulkAction('SetOnLeave') },
+          { key: 'archive', label: 'Lưu trữ', variant: 'danger', loading: bulkBusy, onClick: () => handleBulkAction('Archive') }
+        ]}
+      />
     </>
   )
 }
@@ -834,6 +887,7 @@ export default function App() {
           <Route path="payrolls" element={<Payrolls />} />
           <Route path="payrolls/:id" element={<PayrollDetailPage />} />
           <Route path="commissions" element={<Commissions />} />
+          <Route path="ess" element={<EssPortalPage />} />
           <Route path="hr-compliance" element={<Suspense fallback={<div className="card"><p className="muted">Đang tải phân hệ BHXH 2024 &amp; ESS…</p></div>}><HrComplianceEssPage /></Suspense>} />
         </Route>
       </Routes>

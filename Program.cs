@@ -31,6 +31,8 @@ builder.Services.AddDbContext<AppDbContext>(o =>
 builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<IHrService, HrService>();
 builder.Services.AddScoped<IHrExportService, HrExportService>();
+builder.Services.AddScoped<EmployeeSelfService>();
+builder.Services.AddScoped<HrOpsService>();
 builder.Services.AddHttpClient();
 builder.Services.AddMiniHrVinaPlatform(conn);
 builder.Services.AddHrStatutoryEssSuite(conn);
@@ -64,10 +66,22 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 });
 var anonymousApiPrefixes = new[] { "/api/auth", "/api/v1/auth", "/api/v1/consent", "/api/v1/copilot" };
 var anonymousExact = new[] { "/health", "/healthz" };
-static bool IsAnonymousPath(PathString p) =>
-    !p.StartsWithSegments("/api") // static files + SPA fallback
-    || p.StartsWithSegments("/api/auth") || p.StartsWithSegments("/api/v1/auth")
-    || p.StartsWithSegments("/api/v1/consent") || p.StartsWithSegments("/api/v1/copilot");
+static bool IsAnonymousPath(HttpRequest req)
+{
+    var p = req.Path;
+    if (!p.StartsWithSegments("/api") // static files + SPA fallback
+        || p.StartsWithSegments("/api/auth") || p.StartsWithSegments("/api/v1/auth")
+        || p.StartsWithSegments("/api/v1/consent") || p.StartsWithSegments("/api/v1/copilot"))
+        return true;
+
+    // Public token-authenticated BI shared snapshot read
+    if (HttpMethods.IsGet(req.Method) &&
+        p.StartsWithSegments("/api/v1/bi/snapshots", out var rem) &&
+        rem.HasValue && rem.Value.Length > 1)
+        return true;
+
+    return false;
+}
 static HttpContext? ResolveHttp(object? res) => res switch
 {
     HttpContext h => h,
@@ -79,7 +93,7 @@ var apiGuardPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyB
     {
         if (c.User.Identity?.IsAuthenticated == true) return true;
         var http = ResolveHttp(c.Resource);
-        return http != null && (IsAnonymousPath(http.Request.Path) ||
+        return http != null && (IsAnonymousPath(http.Request) ||
             http.Request.Path.StartsWithSegments("/health") || http.Request.Path.StartsWithSegments("/healthz"));
     }).Build();
 builder.Services.AddAuthorization(o => o.FallbackPolicy = apiGuardPolicy);

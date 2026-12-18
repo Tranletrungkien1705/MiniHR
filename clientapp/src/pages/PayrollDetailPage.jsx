@@ -238,6 +238,24 @@ export function PayrollDetailPage() {
     }
   }
 
+  const handleLockTransition = async (step) => {
+    if (!run) return
+    setBusyAction(`lock-${step}`)
+    try {
+      const r = step === 'submit'
+        ? await api.submitPayrollLock(run.id, { note: 'Gửi khóa bảng lương kiểm tra' })
+        : step === 'hr'
+          ? await api.approvePayrollHr(run.id, { note: 'HR/C&B đã đối soát công, OT & BHXH/TNCN' })
+          : await api.approvePayrollCfo(run.id, { note: 'CFO khóa cứng bất biến SHA-256' })
+      setMsg({ ok: true, text: r.data?.msg || 'Đã chuyển trạng thái khóa lương.' })
+      load()
+    } catch (ex) {
+      setMsg({ ok: false, text: ex.message })
+    } finally {
+      setBusyAction('')
+    }
+  }
+
   if (loading) {
     return (
       <div className="card">
@@ -255,7 +273,9 @@ export function PayrollDetailPage() {
     )
   }
 
-  const workflowIdx = run.closed ? 3 : (lines.length > 0 ? 2 : 1)
+  const lockInfo = run.lockApproval || { stage: run.closed ? 'CfoLocked' : 'Draft', isImmutableLocked: false, approvalSteps: [] }
+  const isImmutable = Boolean(lockInfo.isImmutableLocked)
+  const gateIdx = lockInfo.stage === 'Disbursed' ? 3 : lockInfo.stage === 'CfoLocked' ? 2 : lockInfo.stage === 'HrApproved' ? 1 : 0
   const grossDelta = Math.round(totals.gross - Number(run.totalGross || 0))
   const netDelta = Math.round(totals.net - Number(run.total || 0))
   const ctcDelta = Math.round(totals.ctc - Number(run.totalEmployerCost || 0))
@@ -294,7 +314,7 @@ export function PayrollDetailPage() {
           </div>
 
           <div className="hr-fp-actions">
-            {!run.closed && (
+            {!run.closed && !isImmutable && (
               <button type="button" className="btn ghost sm" disabled={Boolean(busyAction)} onClick={handleRecalculate}>
                 {busyAction === 'recalc' ? 'Đang tính lại…' : 'Tính lại lương'}
               </button>
@@ -310,22 +330,55 @@ export function PayrollDetailPage() {
               Xuất Excel
             </button>
             <a href={api.exportPayrollUrl(run.id)} className="btn ghost sm">CSV</a>
-            {!run.closed ? (
+            {!run.closed && !isImmutable ? (
               <button type="button" className="btn success sm" disabled={Boolean(busyAction)} onClick={handleClose}>
                 {busyAction === 'close' ? 'Đang chốt…' : 'Chốt sổ bảng lương'}
               </button>
-            ) : (
+            ) : !isImmutable ? (
               <button type="button" className="btn warn sm" disabled={Boolean(busyAction)} onClick={() => setReopenMode(v => !v)}>
                 Mở lại kỳ lương
               </button>
+            ) : (
+              <Badge text="Bất biến SHA-256" css="success" />
             )}
           </div>
         </div>
       </div>
 
-      {/* Workflow Stepper */}
+      {/* PayrollApprovalGate: 3-Step Lock Chain */}
       <div className="card" style={{ padding: '14px 18px' }}>
-        <WorkflowStepper steps={['Nháp', 'Tính lương', 'Chờ duyệt', 'Đã chốt sổ']} currentIdx={workflowIdx} />
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
+          <div>
+            <b style={{ fontSize: 13.5 }}>Cổng Phê duyệt Khóa Lương 3 Cấp (Draft → HR Checked → CFO Locked → Disbursed)</b>
+            <div className="muted">
+              {isImmutable
+                ? `Đã khóa cứng bất biến bởi ${lockInfo.cfoApprovedBy || 'CFO'} · SHA-256: ${(lockInfo.lockHash || '').slice(0, 18)}…`
+                : lockInfo.stage === 'HrApproved'
+                  ? `HR (${lockInfo.hrApprovedBy || 'C&B'}) đã xác nhận — chờ CFO khóa cứng`
+                  : lockInfo.stage === 'SubmittedLock'
+                    ? `Đã gửi khóa bởi ${lockInfo.submittedBy || 'C&B'} — chờ HR kiểm tra`
+                    : 'Bảng lương đang ở trạng thái Nháp (Draft), có thể tính lại trước khi gửi khóa.'}
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {lockInfo.stage === 'Draft' && !isImmutable && (
+              <button type="button" className="btn sm" disabled={Boolean(busyAction)} onClick={() => handleLockTransition('submit')}>
+                {busyAction === 'lock-submit' ? 'Đang gửi…' : '1. Gửi khóa (Submit Lock)'}
+              </button>
+            )}
+            {lockInfo.stage === 'SubmittedLock' && !isImmutable && (
+              <button type="button" className="btn sm" disabled={Boolean(busyAction)} onClick={() => handleLockTransition('hr')}>
+                {busyAction === 'lock-hr' ? 'Đang duyệt…' : '2. HR Kiểm tra (Approve HR)'}
+              </button>
+            )}
+            {lockInfo.stage === 'HrApproved' && !isImmutable && (
+              <button type="button" className="btn success sm" disabled={Boolean(busyAction)} onClick={() => handleLockTransition('cfo')}>
+                {busyAction === 'lock-cfo' ? 'Đang khóa cứng…' : '3. CFO Khóa cứng (Approve CFO)'}
+              </button>
+            )}
+          </div>
+        </div>
+        <WorkflowStepper steps={['Draft (Nháp / Gửi khóa)', 'HR Checked (Đã kiểm tra)', 'CFO Locked (Bất biến SHA-256)', 'Disbursed (Chi trả)']} currentIdx={gateIdx} />
       </div>
 
       {reopenMode && run.closed && (
