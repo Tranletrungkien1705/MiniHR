@@ -120,6 +120,16 @@ function ShellLayout({ externalRefresh = 0 }) {
   const loc = useLocation()
   const navigate = useNavigate()
 
+  const isPublicSnapshot = useMemo(() => {
+    if (loc.pathname !== '/reports') return false
+    try {
+      const token = new URLSearchParams(loc.search).get('snapshot')
+      return Boolean(token && token.trim())
+    } catch {
+      return false
+    }
+  }, [loc.pathname, loc.search])
+
   const fetchSession = useCallback(async () => {
     try {
       const r = await fetch('/api/auth/session', { credentials: 'same-origin' })
@@ -173,7 +183,7 @@ function ShellLayout({ externalRefresh = 0 }) {
       }
       return
     }
-    if (loggingOut.current || !session.checked) return
+    if (isPublicSnapshot || loggingOut.current || !session.checked) return
     if (!ssoError) {
       startSsoLogin()
       return
@@ -193,7 +203,7 @@ function ShellLayout({ externalRefresh = 0 }) {
     } catch (e) {
       console.warn('Không thể đọc sessionStorage cho SSO retry:', e)
     }
-  }, [session.checked, session.authenticated, ssoError, startSsoLogin])
+  }, [session.checked, session.authenticated, isPublicSnapshot, ssoError, startSsoLogin])
 
   const handleLogout = async () => {
     loggingOut.current = true
@@ -276,7 +286,7 @@ function ShellLayout({ externalRefresh = 0 }) {
     return () => window.removeEventListener('keydown', h)
   }, [])
 
-  if (!session.checked || (!session.authenticated && !loggedOut && (!ssoError || ssoRetrying))) {
+  if (!isPublicSnapshot && (!session.checked || (!session.authenticated && !loggedOut && (!ssoError || ssoRetrying)))) {
     return (
       <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', color: '#e2e8f0', padding: 24, textAlign: 'center', fontSize: 15, fontWeight: 600 }}>
         Đang đồng bộ phiên đăng nhập tập trung MiniSSO...
@@ -284,7 +294,7 @@ function ShellLayout({ externalRefresh = 0 }) {
     )
   }
 
-  if (!session.authenticated) {
+  if (!isPublicSnapshot && !session.authenticated) {
     return (
       <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', padding: 24 }}>
         <div style={{ background: '#fff', borderRadius: 14, padding: '28px 26px', width: 'min(420px, 100%)', textAlign: 'center', boxShadow: '0 20px 44px -12px rgba(0,0,0,0.5)' }}>
@@ -325,7 +335,7 @@ function ShellLayout({ externalRefresh = 0 }) {
             <button type="button" className="hr-top-btn hr-cmd-btn" onClick={() => setCmdOpen(true)} title="Tìm nhanh (Ctrl+K)">
               <Icon name="search" size={14} /><span className="hr-cmd-label">Tìm nhanh</span><span className="hr-kbd">Ctrl+K</span>
             </button>
-            <VinaNotifBell />
+            {session.authenticated && <VinaNotifBell />}
             <VinaLanguageSwitcher />
             {session.authenticated ? (
               <>
@@ -368,13 +378,15 @@ function ShellLayout({ externalRefresh = 0 }) {
                 {exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
               </button>
             )}
-            <div className="topbar-pill">
-              <span className="muted">Đơn vị:</span>
-              <select className="hr-org-select" value={currentOrgId} aria-label="Chuyển đổi đơn vị"
-                onChange={e => handleOrgSwitch(e.target.value)}>
-                {orgs.length === 0 ? <option value="">— Đang tải đơn vị —</option> : orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
-              </select>
-            </div>
+            {session.authenticated && (
+              <div className="topbar-pill">
+                <span className="muted">Đơn vị:</span>
+                <select className="hr-org-select" value={currentOrgId} aria-label="Chuyển đổi đơn vị"
+                  onChange={e => handleOrgSwitch(e.target.value)}>
+                  {orgs.length === 0 ? <option value="">— Đang tải đơn vị —</option> : orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+                </select>
+              </div>
+            )}
             <button type="button" className="btn xs ghost" onClick={() => setConsentOpen(true)} title="Quyền riêng tư tự nguyện NĐ 13/2023">NĐ 13/2023</button>
             <a href={session.ssoPortalUrl || '#'} target="_blank" rel="noreferrer" className="btn xs ghost">Portal ↗</a>
             <a href="/swagger" target="_blank" rel="noreferrer" className="btn xs ghost">Swagger</a>

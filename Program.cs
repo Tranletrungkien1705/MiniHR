@@ -76,7 +76,8 @@ static bool IsAnonymousPath(HttpRequest req)
     var p = req.Path;
     if (!p.StartsWithSegments("/api") // static files + SPA fallback
         || p.StartsWithSegments("/api/auth") || p.StartsWithSegments("/api/v1/auth")
-        || p.StartsWithSegments("/api/v1/consent") || p.StartsWithSegments("/api/v1/copilot"))
+        || p.StartsWithSegments("/api/v1/consent") || p.StartsWithSegments("/api/v1/copilot")
+        || p.StartsWithSegments("/api/seed-status"))
         return true;
 
     // Public token-authenticated BI shared snapshot read
@@ -211,21 +212,37 @@ app.MapGet("/favicon.ico", () =>
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.MapGet("/healthz", () => "ok");
-app.MapGet("/api/seed-status", () => Results.Ok(new { app = "minihr", provider = isPostgres ? "postgres" : "sqlite", seedState, seedError }));
+app.MapGet("/api/seed-status", () => Results.Ok(new { app = "minihr", provider = isPostgres ? "postgres" : "sqlite", seedState, seedError })).AllowAnonymous();
 app.MapGet("/api/headcount", async (IHrService svc) => Results.Ok(new { headcount = (await svc.DashboardAsync()).Headcount }));
 
-app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
+static IResult? EnforceMinimalApiRole(System.Security.Claims.ClaimsPrincipal user, params string[] allowedRoles)
 {
-    if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cáº§n Name." });
+    if (user.Identity?.IsAuthenticated != true) return Results.Unauthorized();
+    if (string.Equals(user.Identity.AuthenticationType, "ApiKey", StringComparison.Ordinal)) return null;
+    var roles = user.Claims
+        .Where(c => c.Type == "role" || c.Type == System.Security.Claims.ClaimTypes.Role)
+        .Select(c => c.Value)
+        .Where(v => !string.IsNullOrWhiteSpace(v))
+        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    if (roles.Contains("Guest") || !allowedRoles.Any(r => roles.Contains(r)))
+        return Results.Forbid();
+    return null;
+}
+
+app.MapPost("/api/orgs/register", async (HttpContext http, RegisterOrgDto dto, AppDbContext db) =>
+{
+    if (EnforceMinimalApiRole(http.User, "Admin") is { } deny) return deny;
+    if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cần Name." });
     var org = new Org { Name = dto.Name.Trim(), ApiKey = "hr_" + Guid.NewGuid().ToString("N"), CreatedAt = VnTime.Now };
     db.Orgs.Add(org); await db.SaveChangesAsync();
     return Results.Ok(new { orgId = org.Id, apiKey = org.ApiKey });
 });
 
-// Import phĂ²ng ban tháº­t (dedupe theo Code)
-app.MapPost("/api/import/departments", async (List<ImportDeptDto> rows, AppDbContext db, ITenantContext tc) =>
+// Import phòng ban thật (dedupe theo Code)
+app.MapPost("/api/import/departments", async (HttpContext http, List<ImportDeptDto> rows, AppDbContext db, ITenantContext tc) =>
 {
-    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "KhĂ´ng cĂ³ dá»¯ liá»‡u." });
+    if (EnforceMinimalApiRole(http.User, "Admin", "HR") is { } deny) return deny;
+    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "Không có dữ liệu." });
     int added = 0, skipped = 0;
     var orgId = tc.OrgId;
     var existCodes = db.Departments.Where(d => d.OrgId == orgId).Select(d => d.Code).ToHashSet();
@@ -241,10 +258,11 @@ app.MapPost("/api/import/departments", async (List<ImportDeptDto> rows, AppDbCon
     return Results.Ok(new { added, skipped, total = added + skipped });
 });
 
-// Import nhĂ¢n viĂªn tháº­t (dedupe theo Code)
-app.MapPost("/api/import/employees", async (List<ImportEmpDto> rows, AppDbContext db, ITenantContext tc) =>
+// Import nhân viên thật (dedupe theo Code)
+app.MapPost("/api/import/employees", async (HttpContext http, List<ImportEmpDto> rows, AppDbContext db, ITenantContext tc) =>
 {
-    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "KhĂ´ng cĂ³ dá»¯ liá»‡u." });
+    if (EnforceMinimalApiRole(http.User, "Admin", "HR") is { } deny) return deny;
+    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "Không có dữ liệu." });
     int added = 0, skipped = 0;
     var orgId = tc.OrgId;
     var existCodes = db.Employees.Where(e => e.OrgId == orgId).Select(e => e.Code).ToHashSet();

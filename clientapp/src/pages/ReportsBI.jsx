@@ -261,7 +261,7 @@ export function ReportsBI({ initialTab = 'ctc' }) {
   }
 
   useEffect(() => { load(period) }, [snapshotToken])
-  useEffect(() => { loadAudits(auditPage, auditPageSize) }, [auditPage, auditPageSize])
+  useEffect(() => { if (!snapshotToken) loadAudits(auditPage, auditPageSize) }, [auditPage, auditPageSize, snapshotToken])
 
   const activePeriod = rep?.period || comp?.period || period || ''
   useVinaPageExport({
