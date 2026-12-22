@@ -128,7 +128,7 @@ public class Wave23Tests
             Assert.Equal(CandidateStage.OfferSent, offeredCand!.Stage);
 
             // Verify Offer Letter PDF via PdfSharpCore
-            var ctrl = new ExportController(exportSvc);
+            var ctrl = HrControllers.Export(exportSvc);
             var offerPdf = Assert.IsType<FileContentResult>(await ctrl.ExportCandidateOffer(cand.Id));
             Assert.Equal("application/pdf", offerPdf.ContentType);
             Assert.Equal("%PDF-", Encoding.ASCII.GetString(offerPdf.FileContents, 0, 5));
@@ -205,7 +205,7 @@ public class Wave23Tests
             Assert.True(summary.TotalErIns + summary.TotalEmpIns > 0m);
             Assert.Equal(8, summary.BracketDistribution.Count);
 
-            var ctrl = new ExportController(exportSvc);
+            var ctrl = HrControllers.Export(exportSvc);
             var complianceXlsx = Assert.IsType<FileContentResult>(await ctrl.ExportComplianceExcel(summary.Period));
             Assert.Equal(new byte[] { 0x50, 0x4B, 0x03, 0x04 }, complianceXlsx.FileContents[..4]);
             using (var wb = new XLWorkbook(new MemoryStream(complianceXlsx.FileContents)))

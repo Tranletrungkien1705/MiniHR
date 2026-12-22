@@ -28,7 +28,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
             .Where(v => !string.IsNullOrWhiteSpace(v))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (roles.Contains("Guest")) return Forbid();
-        if (roles.Count > 0 && !allowedRoles.Any(r => roles.Contains(r)))
+        if (!allowedRoles.Any(r => roles.Contains(r)))
             return Forbid();
         return null;
     }
@@ -70,8 +70,10 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpGet("orgs")]
     public async Task<IActionResult> Orgs()
     {
+        // Khóa API chỉ trả cho quản trị viên và chỉ của đơn vị đang chọn.
+        var showKey = EnforcePrivilegedRole("Admin") is null;
         var orgs = await db.Orgs.AsNoTracking().IgnoreQueryFilters().OrderBy(o => o.CreatedAt)
-            .Select(o => new { o.Id, o.Name, o.ApiKey, o.CreatedAt, current = o.Id == tenant.OrgId,
+            .Select(o => new { o.Id, o.Name, ApiKey = showKey && o.Id == tenant.OrgId ? o.ApiKey : null, o.CreatedAt, current = o.Id == tenant.OrgId,
                 o.TaxCode, o.BusinessRegNo, o.Address, o.LegalRepresentative, o.EntityType, o.LogoUrl, o.ParentOrgId }).ToListAsync();
         return Ok(new { currentOrgId = tenant.OrgId, items = orgs });
     }
@@ -256,6 +258,13 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     {
         var all = await svc.EmployeesAsync(q, deptId);
         if (status.HasValue) all = all.Where(e => (int)e.Status == status.Value).ToList();
+        // Danh bạ dùng cho mọi nhân viên; lương, tài khoản, mã số thuế chỉ dành cho vai trò nhân sự.
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B", "CFO") is not null)
+            return Ok(PaginateOrAll(all.Select(e => new
+            {
+                e.Id, e.Code, e.FullName, e.Position, departmentId = e.DepartmentId, dept = e.Department?.Name,
+                e.Email, status = (int)e.Status, statusText = Ui.Emp(e.Status).t, statusCss = Ui.Emp(e.Status).css
+            }).ToList(), page, pageSize));
         var rows = all.Select(e => new
         {
             e.Id, e.Code, e.FullName, e.Position, departmentId = e.DepartmentId, dept = e.Department?.Name,
@@ -274,6 +283,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpGet("employees/{id:int}")]
     public async Task<IActionResult> Employee(int id)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B", "CFO") is { } deny) return deny;
         var e = await svc.GetEmployeeAsync(id);
         if (e == null) return NotFound(new { error = "Không tìm thấy nhân viên." });
 
@@ -786,6 +796,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpGet("payrolls")]
     public async Task<IActionResult> Payrolls([FromQuery] int? page, [FromQuery] int? pageSize)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B", "CFO") is { } deny) return deny;
         var lockMap = await db.PayrollLockApprovals.AsNoTracking().ToDictionaryAsync(x => x.PayrollRunId);
         var list = (await svc.PayrollsAsync()).Select(p =>
         {
@@ -810,6 +821,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpGet("payrolls/{id:int}")]
     public async Task<IActionResult> Payroll(int id)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B", "CFO") is { } deny) return deny;
         var p = await svc.GetPayrollAsync(id);
         if (p == null) return NotFound(new { error = "Không tìm thấy bảng lương." });
         var empIds = p.Lines.Select(l => l.EmployeeId).Distinct().ToList();
@@ -935,6 +947,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     [HttpGet("payrolls/{id:int}/export")]
     public async Task<IActionResult> ExportPayrollCsv(int id)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B", "CFO") is { } deny) return deny;
         var p = await svc.GetPayrollAsync(id);
         if (p == null) return NotFound(new { error = "Không tìm thấy bảng lương." });
         var sb = new StringBuilder();
@@ -1005,11 +1018,11 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     // ── BI Reports ──
     [HttpGet("reports/payroll-cost")]
     public async Task<IActionResult> PayrollCostReport([FromQuery] string? period)
-        => Ok(await svc.GetPayrollCostReportAsync(period));
+        => EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B", "CFO") ?? Ok(await svc.GetPayrollCostReportAsync(period));
 
     [HttpGet("reports/bhxh-pit")]
     public async Task<IActionResult> BhxhPitReport([FromQuery] string? period)
-        => Ok(await svc.GetBhxhPitSummaryAsync(period));
+        => EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B", "CFO") ?? Ok(await svc.GetBhxhPitSummaryAsync(period));
 
     [HttpGet("reports/audit-logs")]
     public async Task<IActionResult> AuditLogs([FromQuery] int take = 100, [FromQuery] int? page = null, [FromQuery] int? pageSize = null)

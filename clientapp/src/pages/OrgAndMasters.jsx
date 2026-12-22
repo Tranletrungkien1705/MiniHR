@@ -471,7 +471,7 @@ export function OrgsPage({ onOrgSwitched }) {
                   <td className="mono">{o.taxCode || 'Chưa gán'}</td>
                   <td>{o.address || 'Chưa gán'}</td>
                   <td>{({ company: 'Công ty', subsidiary: 'Công ty con', branch: 'Chi nhánh', representative_office: 'VPĐD' })[o.entityType] || '—'}{o.parentOrgId ? ` · thuộc ${(items.find(x => x.id === o.parentOrgId) || {}).name || '?'}` : ''}</td>
-                  <td className="mono">{o.apiKey}</td>
+                  <td className="mono">{o.apiKey || '••••••••'}</td>
                   <td>{fmtDate(o.createdAt)}</td>
                   <td>{o.current ? <Badge text="Đang chọn" css="success" /> : <Badge text="Khả dụng" css="secondary" />}</td>
                   <td className="right">

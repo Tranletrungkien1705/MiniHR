@@ -64,7 +64,7 @@ public class ExportTests
         await using (db)
         {
             var emp = await db.Employees.FirstAsync();
-            var ctrl = new ExportController(svc);
+            var ctrl = HrControllers.Export(svc);
 
             var okRes = Assert.IsType<FileContentResult>(await ctrl.ExportEmployeePayslip(emp.Id));
             Assert.Equal("application/pdf", okRes.ContentType);
@@ -82,7 +82,7 @@ public class ExportTests
         using (conn)
         await using (db)
         {
-            var ctrl = new ExportController(svc);
+            var ctrl = HrControllers.Export(svc);
 
             var xlsxRes = Assert.IsType<FileContentResult>(await ctrl.ExportPayrollCostExcel(null));
             Assert.Equal(new byte[] { 0x50, 0x4B, 0x03, 0x04 }, xlsxRes.FileContents[..4]);

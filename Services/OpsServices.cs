@@ -181,7 +181,7 @@ public static class PublicSnapshotToken
     }
 }
 
-public sealed class EmployeeSelfService(AppDbContext db)
+public sealed class EmployeeSelfService(AppDbContext db, IHostEnvironment env)
 {
     public async Task<Employee?> ResolveSelfEmployeeAsync(ClaimsPrincipal? user, int? requestedEmployeeId = null, CancellationToken ct = default)
     {
@@ -227,6 +227,9 @@ public sealed class EmployeeSelfService(AppDbContext db)
                 .FirstOrDefaultAsync(e => !e.IsDeleted && e.FullName.ToLower() == name.Trim().ToLower(), ct);
             if (byName != null) return byName;
         }
+
+        // Tài khoản không khớp hồ sơ nào: ở Production không được trả hồ sơ (và phiếu lương) của người khác.
+        if (env.IsProduction()) return null;
 
         // Demo/test operator fallback strictly scoped to 1 single employee record in current tenant
         var withPayslip = await db.Employees.AsNoTracking()

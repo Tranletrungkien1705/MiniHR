@@ -189,6 +189,8 @@ app.Use(async (ctx, next) =>
         var org = await ldb.Orgs.FirstOrDefaultAsync(o => o.ApiKey == key);
         if (org != null)
         {
+            // Khóa mặc định nằm trong mã nguồn nên ở Production chỉ chọn đơn vị, không được coi là đăng nhập.
+            if (app.Environment.IsProduction() && key == TenantContext.DefaultApiKey) headerKey = null;
             ctx.RequestServices.GetRequiredService<ITenantContext>().OrgId = org.Id;
             // Valid X-Api-Key header matching an Org in DB => authenticated principal
             if (!string.IsNullOrWhiteSpace(headerKey) && ctx.User.Identity?.IsAuthenticated != true)

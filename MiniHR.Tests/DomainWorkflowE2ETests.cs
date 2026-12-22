@@ -114,6 +114,18 @@ public sealed class DomainWorkflowE2ETests
         var empCreateEmployee = await employeeClient.PostAsJsonAsync("/api/v1/employees", new { fullName = "Unauthorized User" });
         Assert.Equal(HttpStatusCode.Forbidden, empCreateEmployee.StatusCode);
 
+        // Nhân viên không xem được lương, tài khoản và báo cáo lương của người khác
+        foreach (var url in new[] { $"/api/v1/employees/{empId}", "/api/v1/payrolls", "/api/v1/reports/bhxh-pit", "/api/v1/export/hr.xlsx",
+            $"/api/v1/export/employees/{empId}/payslip.pdf", "/api/v1/hr-suite/payroll-locks", "/api/v1/hr-suite/pit-05qtt", "/api/v1/hr-suite/d02-lt/export" })
+            Assert.Equal(HttpStatusCode.Forbidden, (await employeeClient.GetAsync(url)).StatusCode);
+        var directory = await employeeClient.GetStringAsync("/api/v1/employees");
+        Assert.DoesNotContain("baseSalary", directory);
+        Assert.DoesNotContain("bankAccountNo", directory);
+        Assert.Contains("baseSalary", await hrClient.GetStringAsync("/api/v1/employees"));
+        Assert.DoesNotContain("\"apiKey\":\"", await employeeClient.GetStringAsync("/api/v1/orgs"));
+        var othersSlip = await employeeClient.PostAsJsonAsync("/api/v1/hr-suite/ess/payslip/unlock", new { employeeCode = "NV0002", pin = "0000", period = "2026-12" });
+        Assert.Equal(HttpStatusCode.Forbidden, othersSlip.StatusCode);
+
         // Manager approves L1, then HR approves L2 for both Leave and OT
         var leaveL1 = await managerClient.PostAsJsonAsync($"/api/v1/leaves/{leaveId}/approve", new { approve = true, level = 1, approverName = "Trưởng BP" });
         Assert.Equal(HttpStatusCode.OK, leaveL1.StatusCode);

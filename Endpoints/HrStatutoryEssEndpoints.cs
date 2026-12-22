@@ -9,6 +9,8 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using MiniHR.Data;
+using MiniHR.Services;
 using VinaCore.Core.Data;
 
 namespace MiniHR.Endpoints;
@@ -50,8 +52,9 @@ public static class HrStatutoryEssServiceExtensions
             return Results.Ok(updated);
         });
 
-        group.MapGet("/d02-lt/export", async (HrStatutoryEssStore store, string? period, string? format, CancellationToken ct) =>
+        group.MapGet("/d02-lt/export", async (HttpContext http, HrStatutoryEssStore store, string? period, string? format, CancellationToken ct) =>
         {
+            if (!HrAccess.CanSeePay(http.User)) return Results.Forbid();
             var effPeriod = string.IsNullOrWhiteSpace(period) ? "2026-12" : period.Trim();
             var isTsv = string.Equals(format, "tsv", StringComparison.OrdinalIgnoreCase);
             var (content, fileName, contentType) = await store.BuildD02LtExportAsync(effPeriod, isTsv, ct);
@@ -78,7 +81,7 @@ public static class HrStatutoryEssServiceExtensions
             return Results.Created($"/api/v1/hr-suite/ess/requests/{created.Id}", created);
         });
 
-        group.MapPost("/ess/payslip/unlock", async (HrStatutoryEssStore store, UnlockPayslipDto dto, CancellationToken ct) =>
+        group.MapPost("/ess/payslip/unlock", async (HttpContext http, HrStatutoryEssStore store, EmployeeSelfService ess, ITenantContext tenant, UnlockPayslipDto dto, CancellationToken ct) =>
         {
             if (string.IsNullOrWhiteSpace(dto.EmployeeCode) || string.IsNullOrWhiteSpace(dto.Pin))
                 return Results.BadRequest(new { error = "MISSING_CREDENTIALS", message = "Cần nhập mã nhân viên và mã PIN cá nhân (4-6 chữ số)." });
@@ -86,15 +89,20 @@ public static class HrStatutoryEssServiceExtensions
             if (!Regex.IsMatch(dto.Pin.Trim(), @"^\d{4,6}$"))
                 return Results.BadRequest(new { error = "INVALID_PIN_FORMAT", message = "Mã PIN phải gồm 4 đến 6 chữ số theo quy chuẩn bảo vệ dữ liệu NĐ 13/2023." });
 
-            var (ok, error, payslip) = await store.UnlockPersonalPayslipAsync(dto.EmployeeCode.Trim(), dto.Pin.Trim(), dto.Period, ct);
+            if (!HrAccess.CanSeePay(http.User)
+                && !string.Equals((await ess.ResolveSelfEmployeeAsync(http.User, null, ct))?.Code, dto.EmployeeCode.Trim(), StringComparison.OrdinalIgnoreCase))
+                return Results.Json(new { error = "NOT_SELF", message = "Chỉ được mở phiếu lương của chính mình." }, statusCode: StatusCodes.Status403Forbidden);
+
+            var (ok, error, payslip) = await store.UnlockPersonalPayslipAsync(tenant.OrgId, dto.EmployeeCode.Trim(), dto.Pin.Trim(), dto.Period, ct);
             if (!ok)
                 return Results.Json(new { error = "PIN_VERIFICATION_FAILED", message = error }, statusCode: StatusCodes.Status401Unauthorized);
 
             return Results.Ok(payslip);
         });
 
-        group.MapGet("/payroll-locks", async (HrStatutoryEssStore store, string? status, string? q, CancellationToken ct) =>
+        group.MapGet("/payroll-locks", async (HttpContext http, HrStatutoryEssStore store, string? status, string? q, CancellationToken ct) =>
         {
+            if (!HrAccess.CanSeePay(http.User)) return Results.Forbid();
             var items = await store.ListPayrollLocksAsync(status, q, ct);
             return Results.Ok(new { items, count = items.Count });
         });
@@ -114,6 +122,7 @@ public static class HrStatutoryEssServiceExtensions
 
         group.MapGet("/payroll-locks/{id}/bank-batch", async (HttpContext http, HrStatutoryEssStore store, string id, string? bank, CancellationToken ct) =>
         {
+            if (!HrAccess.CanSeePay(http.User)) return Results.Forbid();
             var bankCode = string.IsNullOrWhiteSpace(bank) ? "VCB" : bank.Trim().ToUpperInvariant();
             if (bankCode is not ("VCB" or "TCB" or "BIDV" or "MB"))
                 return Results.BadRequest(new { error = "UNSUPPORTED_BANK", message = "Chỉ hỗ trợ định dạng lô ngân hàng VCB, TCB, BIDV hoặc MB." });
@@ -130,8 +139,9 @@ public static class HrStatutoryEssServiceExtensions
             return Results.File(bytes, "text/csv; charset=utf-8", result.Value.FileName);
         });
 
-        group.MapGet("/pit-05qtt", async (HrStatutoryEssStore store, int? year, string? status, string? q, CancellationToken ct) =>
+        group.MapGet("/pit-05qtt", async (HttpContext http, HrStatutoryEssStore store, int? year, string? status, string? q, CancellationToken ct) =>
         {
+            if (!HrAccess.CanSeePay(http.User)) return Results.Forbid();
             var (items, summary) = await store.ListPitSettlementsAsync(year ?? 2026, status, q, ct);
             return Results.Ok(new { items, summary });
         });
@@ -158,7 +168,7 @@ public static class HrStatutoryEssServiceExtensions
             .Where(v => !string.IsNullOrWhiteSpace(v))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (roles.Contains("Guest")) return Results.Forbid();
-        if (roles.Count > 0 && !allowedRoles.Any(r => roles.Contains(r)))
+        if (!allowedRoles.Any(r => roles.Contains(r)))
             return Results.Forbid();
         return null;
     }
@@ -1445,11 +1455,11 @@ public sealed class HrStatutoryEssStore : IAsyncDisposable
     }
 
     public async Task<(bool Ok, string? Error, object? Payslip)> UnlockPersonalPayslipAsync(
-        string employeeCode, string pin, string? period, CancellationToken ct = default)
+        Guid orgId, string employeeCode, string pin, string? period, CancellationToken ct = default)
     {
         await EnsureInitializedAsync(ct);
         var dirMatch = Directory.FirstOrDefault(e => e.Code.Equals(employeeCode, StringComparison.OrdinalIgnoreCase));
-        var emp = await LookupEmployeeFromDbAsync(employeeCode, dirMatch, ct) ?? dirMatch;
+        var emp = await LookupEmployeeFromDbAsync(orgId, employeeCode, dirMatch, ct) ?? dirMatch;
         if (emp is null)
             return (false, "Không tìm thấy hồ sơ nhân viên trong danh bạ ESS.", null);
 
@@ -1512,7 +1522,7 @@ public sealed class HrStatutoryEssStore : IAsyncDisposable
     }
 
     private async Task<EmployeeDirectoryEntry?> LookupEmployeeFromDbAsync(
-        string employeeCode, EmployeeDirectoryEntry? dirMatch, CancellationToken ct)
+        Guid orgId, string employeeCode, EmployeeDirectoryEntry? dirMatch, CancellationToken ct)
     {
         return await _pool.ExecuteAsync(async conn =>
         {
@@ -1530,7 +1540,7 @@ public sealed class HrStatutoryEssStore : IAsyncDisposable
                                e."BankName", e."BankAccountNo"
                         FROM "Employees" e
                         LEFT JOIN "Departments" d ON e."DepartmentId" = d."Id"
-                        WHERE LOWER(e."Code") = LOWER(@code) AND COALESCE(e."IsDeleted", FALSE) = FALSE
+                        WHERE UPPER(CAST(e."OrgId" AS TEXT)) = @org AND LOWER(e."Code") = LOWER(@code) AND COALESCE(e."IsDeleted", FALSE) = FALSE
                         LIMIT 1;
                         """
                     : """
@@ -1543,10 +1553,11 @@ public sealed class HrStatutoryEssStore : IAsyncDisposable
                                e."BankName", e."BankAccountNo"
                         FROM "Employees" e
                         LEFT JOIN "Departments" d ON e."DepartmentId" = d."Id"
-                        WHERE LOWER(e."Code") = LOWER(@code) AND COALESCE(e."IsDeleted", 0) = 0
+                        WHERE UPPER(CAST(e."OrgId" AS TEXT)) = @org AND LOWER(e."Code") = LOWER(@code) AND COALESCE(e."IsDeleted", 0) = 0
                         LIMIT 1;
                         """;
                 VinaDbUtil.AddParameter(cmd, "@code", employeeCode.Trim());
+                VinaDbUtil.AddParameter(cmd, "@org", orgId.ToString().ToUpperInvariant());
                 await using var rd = await cmd.ExecuteReaderAsync(ct);
                 if (!await rd.ReadAsync(ct)) return null;
 

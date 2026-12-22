@@ -46,7 +46,7 @@ public class HrOpsController(
             .Where(v => !string.IsNullOrWhiteSpace(v))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (roles.Contains("Guest")) return Forbid();
-        if (roles.Count > 0 && !allowedRoles.Any(r => roles.Contains(r)))
+        if (!allowedRoles.Any(r => roles.Contains(r)))
             return Forbid();
         return null;
     }
