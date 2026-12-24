@@ -201,7 +201,6 @@ public sealed class EmployeeSelfService(AppDbContext db, IHostEnvironment env)
         }
 
         var email = user?.FindFirstValue("email") ?? user?.FindFirstValue(ClaimTypes.Email);
-        var name = user?.FindFirstValue("name") ?? user?.FindFirstValue(ClaimTypes.Name);
         var sub = user?.FindFirstValue("sub") ?? user?.FindFirstValue(ClaimTypes.NameIdentifier);
 
         if (!string.IsNullOrWhiteSpace(email))
@@ -220,14 +219,7 @@ public sealed class EmployeeSelfService(AppDbContext db, IHostEnvironment env)
             if (byCode != null) return byCode;
         }
 
-        if (!string.IsNullOrWhiteSpace(name))
-        {
-            var byName = await db.Employees.AsNoTracking()
-                .Include(e => e.Department)
-                .FirstOrDefaultAsync(e => !e.IsDeleted && e.FullName.ToLower() == name.Trim().ToLower(), ct);
-            if (byName != null) return byName;
-        }
-
+        // Không khớp theo tên hiển thị: tên do người dùng tự đặt khi đăng ký, trùng tên sẽ thấy phiếu lương của người khác.
         // Tài khoản không khớp hồ sơ nào: ở Production không được trả hồ sơ (và phiếu lương) của người khác.
         if (env.IsProduction()) return null;
 
@@ -669,7 +661,12 @@ public sealed class HrOpsService(AppDbContext db, ITenantContext tenant, IHrServ
             UpdatedAt = VnTime.Now
         };
         db.PayrollLockApprovals.Add(lockRow);
-        await db.SaveChangesAsync(ct);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException) // another request created the same row a moment earlier
+        {
+            db.Entry(lockRow).State = EntityState.Detached;
+            return await db.PayrollLockApprovals.FirstAsync(x => x.PayrollRunId == run.Id, ct);
+        }
         return lockRow;
     }
 

@@ -5,6 +5,7 @@ import './vinacore-ui/styles/vinacore-responsive.css'
 import App from './App.jsx'
 import { VinaI18nProvider } from './vinacore-ui/index.js'
 import './styles.css'
+import './dashboard.css'
 
 createRoot(document.getElementById('root')).render(
   <VinaI18nProvider>

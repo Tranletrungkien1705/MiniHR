@@ -97,7 +97,7 @@ public sealed class PlatformCopilotAndConsentTests : IClassFixture<HrPlatformWeb
     [Fact]
     public async Task ConsentEndpoints_EnforceTier1_AndPersistExportRevoke()
     {
-        using var client = _factory.CreateClient();
+        using var client = _factory.CreateRoleClient("C&B");
 
         var policyResp = await client.GetAsync("/api/v1/consent/policy");
         Assert.Equal(HttpStatusCode.OK, policyResp.StatusCode);
@@ -106,8 +106,8 @@ public sealed class PlatformCopilotAndConsentTests : IClassFixture<HrPlatformWeb
 
         var badResp = await client.PostAsJsonAsync("/api/v1/consent/accept", new
         {
-            userId = "hr-u1",
-            email = "huong.hl@vinacore.vn",
+            userId = "hr-C&B",
+            email = "operator@minihr.local",
             fullName = "Hoàng Lan Hương",
             consentProfileAndLogin = false,
             consentPreferencesAndAiHistory = true
@@ -116,8 +116,8 @@ public sealed class PlatformCopilotAndConsentTests : IClassFixture<HrPlatformWeb
 
         var okResp = await client.PostAsJsonAsync("/api/v1/consent/accept", new
         {
-            userId = "hr-u1",
-            email = "huong.hl@vinacore.vn",
+            userId = "hr-C&B",
+            email = "operator@minihr.local",
             fullName = "Hoàng Lan Hương",
             role = "C&B",
             systemCode = "MiniHR",
@@ -126,24 +126,64 @@ public sealed class PlatformCopilotAndConsentTests : IClassFixture<HrPlatformWeb
         });
         Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
 
-        var statusResp = await client.GetFromJsonAsync<JsonElement>("/api/v1/consent/me?userId=hr-u1");
+        var statusResp = await client.GetFromJsonAsync<JsonElement>("/api/v1/consent/me");
         Assert.True(statusResp.GetProperty("hasAcceptedTier1").GetBoolean());
         Assert.True(statusResp.GetProperty("hasAcceptedTier2").GetBoolean());
 
-        var exportResp = await client.GetAsync("/api/v1/consent/export?userId=hr-u1");
+        var exportResp = await client.GetAsync("/api/v1/consent/export");
         Assert.Equal(HttpStatusCode.OK, exportResp.StatusCode);
-        Assert.Contains("huong.hl@vinacore.vn", await exportResp.Content.ReadAsStringAsync());
+        Assert.Contains("operator@minihr.local", await exportResp.Content.ReadAsStringAsync());
 
         var revokeResp = await client.PostAsJsonAsync("/api/v1/consent/revoke", new
         {
-            userId = "hr-u1",
+            userId = "hr-C&B",
             revokeTier2Only = true
         });
         Assert.Equal(HttpStatusCode.OK, revokeResp.StatusCode);
 
-        var afterRevoke = await client.GetFromJsonAsync<JsonElement>("/api/v1/consent/me?userId=hr-u1");
+        var afterRevoke = await client.GetFromJsonAsync<JsonElement>("/api/v1/consent/me");
         Assert.True(afterRevoke.GetProperty("hasAcceptedTier1").GetBoolean());
         Assert.False(afterRevoke.GetProperty("hasAcceptedTier2").GetBoolean());
+    }
+
+    [Fact]
+    public async Task HrCopilot_NeverServesVisitors_OrAccountsWithoutARole()
+    {
+        string[] asks = ["Tính thử lương NET/GROSS mức lương 25 triệu 1 người phụ thuộc", "Kiểm tra phép năm của nhân viên NV0002", "Danh sách ứng viên và lịch phỏng vấn đang mở", "Tạo đơn xin nghỉ phép năm cho NV0002 ngày mai lý do việc gia đình", "Danh sách nhân viên và mức lương"];
+        using var staff = _factory.CreateRoleClient("Nhân viên");
+        var drafted = await staff.PostAsJsonAsync("/api/v1/copilot/chat", new { message = asks[3] });
+        var actionId = (await drafted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("pendingAction").GetProperty("actionId").GetString();
+
+        List<string> secrets;
+        int leaves;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            secrets = [.. await db.Employees.IgnoreQueryFilters().Select(e => e.FullName).ToListAsync(), .. await db.Candidates.IgnoreQueryFilters().Select(c => c.FullName).ToListAsync()];
+            leaves = await db.Leaves.IgnoreQueryFilters().CountAsync();
+        }
+        Assert.NotEmpty(secrets);
+
+        using var visitor = _factory.CreateClient();
+        using var noRole = _factory.CreateRoleClient(",");
+        foreach (var (who, blocked) in new[] { (visitor, HttpStatusCode.Unauthorized), (noRole, HttpStatusCode.Forbidden) })
+        {
+            foreach (var message in asks)
+            {
+                var r = await who.PostAsJsonAsync("/api/v1/copilot/chat", new { message, role = "Admin" });
+                var body = await r.Content.ReadAsStringAsync();
+                Assert.DoesNotContain(secrets, body.Contains);
+                if (who == visitor || message != asks[4]) Assert.Equal(blocked, r.StatusCode);
+            }
+            Assert.Equal(0, (await who.GetFromJsonAsync<JsonElement>("/api/v1/copilot/meta")).GetProperty("allowedTools").GetArrayLength());
+            var confirm = await who.PostAsync($"/api/v1/copilot/confirm/{actionId}", null);
+            Assert.False(confirm.IsSuccessStatusCode);
+        }
+        foreach (var path in new[] { "history", "apis", "audit" })
+            Assert.Equal(HttpStatusCode.Unauthorized, (await visitor.GetAsync($"/api/v1/copilot/{path}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await visitor.PostAsync($"/api/v1/copilot/cancel/{actionId}", null)).StatusCode);
+        using (var scope = _factory.Services.CreateScope())
+            Assert.Equal(leaves, await scope.ServiceProvider.GetRequiredService<AppDbContext>().Leaves.IgnoreQueryFilters().CountAsync());
     }
 
     [Fact]

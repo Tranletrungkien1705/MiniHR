@@ -921,6 +921,8 @@ public sealed class AlertEvaluationWorker(
     {
         using var rootScope = scopeFactory.CreateScope();
         var rootDb = rootScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        // Hai tiến trình cùng quét thì mỗi cảnh báo ghi hai lần: xếp hàng, tiến trình sau thấy LastTriggeredAtUtc nên bỏ qua.
+        await using var sweepLock = await VinaCore.Core.Data.VinaSafeMigrator.LockStartupAsync(rootDb.Database.GetConnectionString() ?? "", "minihr-alerts", ct);
         var orgIds = await rootDb.Orgs.AsNoTracking().Select(o => o.Id).ToListAsync(ct);
 
         foreach (var orgId in orgIds)

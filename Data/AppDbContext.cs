@@ -282,6 +282,7 @@ public class AppDbContext : DbContext
     private void StampOrg()
     {
         foreach (var e in ChangeTracker.Entries<IOrgOwned>())
-            if (e.State == EntityState.Added && e.Entity.OrgId == Guid.Empty) e.Entity.OrgId = _orgId;
+            if (e.State == EntityState.Added) e.Entity.OrgId = _orgId;   // không nhận mã tổ chức từ thân yêu cầu
+            else if (e.State == EntityState.Modified && e.Property(x => x.OrgId).IsModified) e.Entity.OrgId = e.Property(x => x.OrgId).OriginalValue;
     }
 }

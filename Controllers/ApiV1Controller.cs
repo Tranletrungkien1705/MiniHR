@@ -566,7 +566,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     public async Task<IActionResult> Approve(int id, [FromBody] ApproveReq r)
     {
         if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B") is { } deny) return deny;
-        var (ok, msg) = await svc.ApproveLeaveAsync(id, r.Approve, r.Level, r.ApproverName, r.Note);
+        var (ok, msg) = await svc.ApproveLeaveAsync(id, r.Approve, r.Level, User?.Identity?.Name ?? r.ApproverName, r.Note);
         if (ok) await cache.RemoveByPrefixAsync("hr:");
         return ok ? Ok(new { ok, msg }) : BadRequest(new { ok, error = msg });
     }
@@ -604,11 +604,12 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
             .Where(o => o.Status == OvertimeStatus.Approved || o.Status == OvertimeStatus.PendingL1 || o.Status == OvertimeStatus.PendingL2)
             .ToListAsync();
 
+        var seePay = HrAccess.CanSeePay(User); // the estimate gives the base salary away
         var rows = list.Select(o =>
         {
             decimal mHours = allYearOts.Where(x => x.EmployeeId == o.EmployeeId && x.WorkDate.Year == o.WorkDate.Year && x.WorkDate.Month == o.WorkDate.Month).Sum(x => x.Hours);
             decimal yHours = allYearOts.Where(x => x.EmployeeId == o.EmployeeId && x.WorkDate.Year == o.WorkDate.Year).Sum(x => x.Hours);
-            decimal estPay = o.Employee != null ? Math.Round((o.Employee.BaseSalary / 208m) * o.Hours * o.Multiplier, 0) : 0m;
+            decimal? estPay = !seePay ? null : o.Employee != null ? Math.Round((o.Employee.BaseSalary / 208m) * o.Hours * o.Multiplier, 0) : 0m;
             return new
             {
                 o.Id, o.EmployeeId, employeeCode = o.Employee?.Code, employee = o.Employee?.FullName,
@@ -662,7 +663,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     public async Task<IActionResult> ApproveOvertime(int id, [FromBody] ApproveReq r)
     {
         if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B") is { } deny) return deny;
-        var (ok, msg) = await svc.ApproveOvertimeAsync(id, r.Approve, r.Level, r.ApproverName, r.Note);
+        var (ok, msg) = await svc.ApproveOvertimeAsync(id, r.Approve, r.Level, User?.Identity?.Name ?? r.ApproverName, r.Note);
         if (ok) await cache.RemoveByPrefixAsync("hr:");
         return ok ? Ok(new { ok, msg }) : BadRequest(new { error = msg });
     }
@@ -757,7 +758,7 @@ public class ApiV1Controller(IHrService svc, ICache cache, ITenantContext tenant
     public async Task<IActionResult> ApproveCommission(int id, [FromBody] ApproveReq r)
     {
         if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B") is { } deny) return deny;
-        var (ok, msg) = await svc.ApproveCommissionAsync(id, r.Approve, r.ApproverName, r.Note);
+        var (ok, msg) = await svc.ApproveCommissionAsync(id, r.Approve, User?.Identity?.Name ?? r.ApproverName, r.Note);
         if (ok) await cache.RemoveByPrefixAsync("hr:");
         return ok ? Ok(new { ok, msg }) : BadRequest(new { error = msg });
     }

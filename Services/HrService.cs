@@ -912,6 +912,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
         var rec = await db.CommissionRecords.FirstOrDefaultAsync(x => x.Id == id);
         if (rec == null) return (false, "Không tìm thấy phiếu hoa hồng.");
         if (rec.Status == CommissionStatus.Paid) return (false, "Phiếu hoa hồng đã chi trả.");
+        if (rec.Status == (approve ? CommissionStatus.Approved : CommissionStatus.Rejected)) return (true, approve ? "Phiếu hoa hồng đã được duyệt trước đó." : "Phiếu hoa hồng đã bị từ chối trước đó.");
         rec.Status = approve ? CommissionStatus.Approved : CommissionStatus.Rejected;
         rec.ApprovedBy = approverName ?? "Kế toán trưởng";
         rec.ApprovedAt = VnTime.Now;
@@ -1048,6 +1049,7 @@ public class HrService(AppDbContext db, ITenantContext tenant) : IHrService
     public async Task ClosePayrollAsync(int id)
     {
         var p = await db.PayrollRuns.FirstOrDefaultAsync(x => x.Id == id) ?? throw new KeyNotFoundException();
+        if (p.Closed) return; // a second click must not move the closing time
         p.Closed = true;
         p.ClosedAt = VnTime.Now;
         await RecordAuditAsync("ClosePayroll", "PayrollRun", p.Id.ToString(), $"Chốt sổ bảng lương kỳ {p.Period}");

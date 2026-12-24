@@ -308,7 +308,7 @@ export function ReportsBI({ initialTab = 'ctc' }) {
     .map(d => ({ code: d.deptCode, label: d.deptName, value: d.totalCtc }))
 
   const taxSlices = [
-    { label: 'BHXH (NLĐ 8% + DN 17.5%)', value: Math.round((rep.totalBhxhEmp + rep.totalBhxhEr) / 1000000 * 10) / 10, color: '#00703c' },
+    { label: 'BHXH (NLĐ 8% + DN 17.5%)', value: Math.round((rep.totalBhxhEmp + rep.totalBhxhEr) / 1000000 * 10) / 10, color: '#2971c6' },
     { label: 'BHYT (NLĐ 1.5% + DN 3%)', value: Math.round((rep.totalBhytEmp + rep.totalBhytEr) / 1000000 * 10) / 10, color: '#0284c7' },
     { label: 'BHTN + KPCĐ (2% + 2%)', value: Math.round((rep.totalBhtnEmp + rep.totalBhtnEr + rep.totalTradeUnionEr) / 1000000 * 10) / 10, color: '#d97706' },
     { label: 'Thuế TNCN', value: Math.round(rep.totalPit / 1000000 * 10) / 10, color: '#dc2626' }

@@ -201,6 +201,7 @@ public class HrOpsController(
         [FromQuery] int pageSize = 15,
         CancellationToken ct = default)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B", "CFO") is { } deny) return deny; // rows carry the salary of each person
         var res = await ops.GetBiDrilldownAsync(new DrilldownQuery(metric, dimension, value, period, page, pageSize), ct);
         return Ok(res);
     }
@@ -208,6 +209,7 @@ public class HrOpsController(
     [HttpPost("bi/snapshots")]
     public async Task<IActionResult> CreateBiSnapshot([FromBody] CreateSnapshotReq req, CancellationToken ct)
     {
+        if (EnforcePrivilegedRole("Admin", "HR", "Manager", "C&B", "CFO") is { } deny) return deny; // the link is readable by anyone who has it
         var (actor, _) = ResolveActorInfo();
         var created = await ops.CreateBiSnapshotAsync(req.ViewId, req.Title, req.FiltersJson, req.ExpiresInDays, actor, ct);
         return Ok(created);

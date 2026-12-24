@@ -1,9 +1,9 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Routes, Route, NavLink, Link, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
-import { api, downloadExport, exportCurrentTable, fetchExportBlob, fmtMoney, fmtDate, vnPeriodIso } from './api'
-import { Badge, CommandPalette, DataTablePager, EnterpriseDonutChart, Field, Flash, HorizontalBarChart, Icon } from './components/EnterprisePrimitives'
+import { Routes, Route, NavLink, Link, Outlet, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom'
+import { api, downloadExport, exportCurrentTable, fetchExportBlob, fmtMoney } from './api'
+import { Badge, CommandPalette, DataTablePager, Field, Flash, Icon } from './components/EnterprisePrimitives'
 import { Departments, OrgChartView, OrgsPage, StatutoryPoliciesPage } from './pages/OrgAndMasters'
-import { Attendance, LeaveDrawer, Leaves, Overtimes } from './pages/TimeAndLeave'
+import { Attendance, Leaves, Overtimes } from './pages/TimeAndLeave'
 import { Commissions, Payrolls } from './pages/PayrollAndCommissions'
 import { EmployeeDetailPage } from './pages/EmployeeDetailPage'
 import { PayrollDetailPage } from './pages/PayrollDetailPage'
@@ -11,6 +11,7 @@ import { ReportsBI } from './pages/ReportsBI'
 import { PulseSubscriptionsPage } from './pages/PulseSubscriptionsPage'
 import { ChecklistsPage, PerformanceOKR, RecruitmentATS } from './pages/RecruitmentAndPerformance'
 import { EssPortalPage } from './pages/EssPortalPage'
+import DashboardPage from './pages/DashboardPage'
 const HrComplianceEssPage = lazy(() => import('./pages/HrComplianceEssPage').then(m => ({ default: m.HrComplianceEssPage })))
 import {
   VinaFloatingBulkBar,
@@ -20,7 +21,6 @@ import {
   VinaConsentCheckbox,
   VinaPageExportProvider,
   VinaLanguageSwitcher,
-  VinaWorkflowMap,
   openVinaPdfPreview,
   submitVinaConsent,
   useVinaPageExport,
@@ -473,257 +473,12 @@ function ShellLayout({ externalRefresh = 0 }) {
   )
 }
 
-function Dashboard() {
-  const navigate = useNavigate()
-  const [d, setD] = useState(null)
-  const [leaves, setLeaves] = useState([])
-  const [attSum, setAttSum] = useState(null)
-  const [pipeStats, setPipeStats] = useState({
-    openReqs: 0,
-    candidatesCount: 0,
-    shiftsCount: 0,
-    overtimesTotal: 0,
-    payrollsCount: 0,
-    perfReviewsCount: 0,
-    pendingPerfCount: 0,
-    bhxhEmpCount: 0
-  })
-  const [openLeave, setOpenLeave] = useState(null)
-  const [msg, setMsg] = useState(null)
-  const period = vnPeriodIso()
-
-  const load = () => {
-    api.dashboard().then(r => setD(r.data)).catch(e => setMsg({ ok: false, text: e.message }))
-    api.leaves(0).then(r => setLeaves(r.data || [])).catch(e => setMsg({ ok: false, text: e.message }))
-    api.attSummary(period).then(r => setAttSum(r.data)).catch(e => setMsg({ ok: false, text: e.message }))
-
-    Promise.allSettled([
-      api.requisitions(),
-      api.candidates(),
-      api.shifts(),
-      api.overtimes({ page: 1, pageSize: 1 }),
-      api.payrolls(),
-      api.perfReviews(),
-      api.bhxhPitReport(period)
-    ]).then(([reqR, candR, shiftR, otR, payR, perfR, bhxhR]) => {
-      const val = (x) => (x.status === 'fulfilled' ? x.value?.data : null)
-      const reqs = val(reqR) || []
-      const cands = val(candR) || []
-      const shifts = val(shiftR) || []
-      const otData = val(otR)
-      const pays = Array.isArray(val(payR)) ? val(payR) : (val(payR)?.items || [])
-      const perfs = Array.isArray(val(perfR)) ? val(perfR) : (val(perfR)?.items || [])
-      const bhxhData = val(bhxhR)
-      const openReqs = Array.isArray(reqs) ? reqs.filter(x => x.status === 1 || x.status === 2).length : 0
-      const pendingPerfCount = Array.isArray(perfs) ? perfs.filter(x => x.status < 4).length : 0
-      const bhxhEmpCount = Array.isArray(bhxhData?.lines) ? bhxhData.lines.length : (bhxhData?.employeeCount ?? 0)
-      setPipeStats({
-        openReqs,
-        candidatesCount: Array.isArray(cands) ? cands.length : (cands?.totalCount ?? 0),
-        shiftsCount: Array.isArray(shifts) ? shifts.length : 0,
-        overtimesTotal: otData?.totalCount ?? (Array.isArray(otData) ? otData.length : 0),
-        payrollsCount: pays.length,
-        perfReviewsCount: perfs.length,
-        pendingPerfCount,
-        bhxhEmpCount
-      })
-    })
-  }
-  useEffect(() => { load() }, [])
-
-  const dashExportConfig = useMemo(() => ({
-    screenKey: 'hr-dashboard',
-    title: 'Bảng điều khiển Nhân sự & Tiền lương MiniHR',
-    onExportExcel: () => downloadExport(api.exportExcelUrl(), 'MiniHR-TongQuan.xlsx'),
-    onExportPdf: () => downloadExport(api.exportPdfUrl(), 'MiniHR-TongQuan.pdf')
-  }), [])
-  useVinaPageExport(dashExportConfig, [dashExportConfig])
-
-  if (!d) return <div className="card"><Flash msg={msg} onClose={() => setMsg(null)} /><p className="muted">Đang tải tổng quan nhân sự…</p></div>
-
-  const deptBars = (d.byDept || []).map(x => ({ code: x.code, label: x.dept, value: x.count }))
-  const attSlices = [
-    { label: 'Đúng giờ', value: attSum?.present || 0, color: '#059669' },
-    { label: 'Đi muộn', value: attSum?.late || 0, color: '#d97706' },
-    { label: 'Vắng mặt', value: attSum?.absent || 0, color: '#dc2626' },
-    { label: 'Nghỉ phép', value: d.onLeave || 0, color: '#0284c7' }
-  ]
-
-  const approve = async (id, ok, level = null) => {
-    try {
-      const r = await api.approve(id, { approve: ok, level })
-      setMsg({ ok: true, text: r.data.msg })
-      setOpenLeave(null)
-      load()
-    } catch (e) { setMsg({ ok: false, text: e.message }) }
-  }
-
-  const approvalPending = (d.pendingLeaves || 0) + (d.pendingOvertimes || 0)
-  const workflowSteps = [
-    {
-      id: 'b1',
-      stepNo: 1,
-      phase: 'input',
-      title: 'Tuyển dụng ATS & Hồ sơ Nhân sự/HĐLĐ',
-      subtitle: `${d.headcount} nhân sự chính thức · ${pipeStats.candidatesCount} ứng viên · ${pipeStats.openReqs} tin tuyển`,
-      role: 'HR',
-      count: d.headcount,
-      countLabel: 'nhân sự',
-      status: 'ok',
-      to: '/employees'
-    },
-    {
-      id: 'b2',
-      stepNo: 2,
-      phase: 'input',
-      title: 'Phân ca làm việc & Lịch Nghỉ lễ',
-      subtitle: `${pipeStats.shiftsCount} ca mẫu · Quy chuẩn 26 công/tháng & lịch lễ VN`,
-      role: 'HR',
-      count: pipeStats.shiftsCount,
-      countLabel: 'ca làm',
-      status: 'ok',
-      to: '/attendance'
-    },
-    {
-      id: 'b3',
-      stepNo: 3,
-      phase: 'process',
-      title: 'Chấm công, Giải trình & Đăng ký OT',
-      subtitle: `${attSum?.present || 0} lượt đúng giờ · ${pipeStats.overtimesTotal} phiếu làm thêm giờ`,
-      role: 'Nhân viên',
-      count: (attSum?.present || 0) + pipeStats.overtimesTotal,
-      countLabel: 'công/OT',
-      status: 'ok',
-      to: '/overtimes'
-    },
-    {
-      id: 'b4',
-      stepNo: 4,
-      phase: 'approve',
-      title: 'Duyệt Nghỉ phép & OT vượt trần',
-      subtitle: `${d.pendingLeaves || 0} đơn phép + ${d.pendingOvertimes || 0} đơn OT chờ duyệt C1/C2`,
-      role: 'Trưởng bộ phận',
-      count: approvalPending,
-      pendingCount: approvalPending,
-      countLabel: 'chờ duyệt',
-      status: approvalPending > 0 ? 'warn' : 'ok',
-      to: '/leaves',
-      passLabel: 'Đã duyệt → Tính lương VN',
-      passRoute: '/payrolls',
-      failLabel: 'Kiểm tra lại → Chấm công',
-      failRoute: '/attendance'
-    },
-    {
-      id: 'b5',
-      stepNo: 5,
-      phase: 'finance',
-      title: 'Tính lương VN 2026 (BHXH/BHTN/TNCN)',
-      subtitle: `${pipeStats.payrollsCount} kỳ lương · Quỹ lương ${fmtMoney(d.payrollMonth)}`,
-      role: 'C&B',
-      count: pipeStats.payrollsCount,
-      countLabel: 'kỳ lương',
-      status: 'ok',
-      to: '/payrolls'
-    },
-    {
-      id: 'b6',
-      stepNo: 6,
-      phase: 'approve',
-      title: 'Đánh giá OKR & Duyệt Bảng lương UNC',
-      subtitle: `${pipeStats.perfReviewsCount} phiếu OKR (${pipeStats.pendingPerfCount} đang hiệu chuẩn)`,
-      role: 'Giám đốc',
-      count: pipeStats.perfReviewsCount,
-      pendingCount: pipeStats.pendingPerfCount,
-      countLabel: 'hồ sơ OKR',
-      status: pipeStats.pendingPerfCount > 0 ? 'warn' : 'ok',
-      to: '/performance',
-      passLabel: 'Duyệt UNC → Báo cáo BHXH/TNCN',
-      passRoute: '/reports/bhxh-pit',
-      failLabel: 'Hiệu chuẩn → Khóa lương 3 cấp',
-      failRoute: '/hr-compliance'
-    },
-    {
-      id: 'b7',
-      stepNo: 7,
-      phase: 'done',
-      title: 'Báo cáo D02-LT, 05/KK-TNCN & Quỹ lương',
-      subtitle: `Quyết toán ${pipeStats.bhxhEmpCount || d.headcount} lao động · CTC & BHXH/TNCN`,
-      role: 'Kế toán',
-      count: pipeStats.bhxhEmpCount || d.headcount,
-      countLabel: 'hồ sơ thuế',
-      status: 'ok',
-      to: '/reports/bhxh-pit'
-    }
-  ]
-
-  return (
-    <>
-      <div className="toolbar">
-        <div><h1>Tổng quan Nhân sự &amp; Tiền lương</h1><div className="muted">Theo dõi quân số, chuyên cần tháng {period}, đơn nghỉ phép / OT chờ duyệt và quỹ lương thực nhận.</div></div>
-        <div className="sp" />
-        <NavLink to="/reports" className="btn ghost sm">Báo cáo BI CTC</NavLink>
-      </div>
-      <VinaWorkflowMap
-        title="Quy trình Nhân sự & Tiền lương 2026"
-        subtitle="Từ Tuyển dụng ATS & Phân ca → Chấm công / OT → Phê duyệt C1/C2 → Tính lương BHXH/TNCN 2026 → Báo cáo D02-LT & 05/KK-TNCN."
-        steps={workflowSteps}
-        activeStepId={approvalPending > 0 ? 'b4' : 'b5'}
-        onSelectStep={(step) => {
-          const target = step?.route || step?.to
-          if (target) navigate(target)
-        }}
-      />
-      <Flash msg={msg} onClose={() => setMsg(null)} />
-      <div className="kpi-grid">
-        <div className="kpi"><div className="kpi-top"><span className="kpi-label">Quân số đang làm</span><span className="kpi-icon"><Icon name="users" /></span></div>
-          <div className="kpi-val">{d.headcount}</div><div className="kpi-sub"><span>Nhân sự chính thức</span><span className="delta-up">Đang hoạt động</span></div></div>
-        <div className="kpi"><div className="kpi-top"><span className="kpi-label">Đang nghỉ phép</span><span className="kpi-icon"><Icon name="calendar" /></span></div>
-          <div className="kpi-val" style={{ color: 'var(--warn)' }}>{d.onLeave}</div><div className="kpi-sub"><span>Đơn OT chờ duyệt: <b>{d.pendingOvertimes || 0}</b></span></div></div>
-        <div className="kpi"><div className="kpi-top"><span className="kpi-label">Đơn phép chờ duyệt</span><span className="kpi-icon"><Icon name="clock" /></span></div>
-          <div className="kpi-val">{d.pendingLeaves}</div><div className="kpi-sub"><span>Cần xử lý C1/C2</span>{d.pendingLeaves > 0 && <span className="delta-warn">Chờ xử lý</span>}</div></div>
-        <div className="kpi"><div className="kpi-top"><span className="kpi-label">Quỹ lương gần nhất</span><span className="kpi-icon"><Icon name="finance" /></span></div>
-          <div className="kpi-val" style={{ color: 'var(--ok)', fontSize: 19 }}>{fmtMoney(d.payrollMonth)}</div><div className="kpi-sub"><span>Hoa hồng duyệt tháng: {fmtMoney(d.currentMonthCommission || 0)}</span></div></div>
-      </div>
-
-      <div className="charts-grid">
-        <div className="card">
-          <div className="card-header"><h2 className="card-title">Phân bổ quân số theo Phòng ban</h2><span className="muted">{d.byDept.length} bộ phận</span></div>
-          <HorizontalBarChart data={deptBars} unit="NV" />
-        </div>
-        <div className="card">
-          <div className="card-header"><h2 className="card-title">Chuyên cần tháng {period}</h2><span className="muted">Chấm công &amp; Phép</span></div>
-          <EnterpriseDonutChart slices={attSlices} centerLabel="Lượt công" />
-        </div>
-      </div>
-
-      <div className="card">
-        <div className="card-header"><h2 className="card-title">Đơn nghỉ phép chờ duyệt ({leaves.length})</h2><NavLink to="/leaves" className="btn xs ghost">Mở danh sách →</NavLink></div>
-        <div className="table-wrap">
-          <table><thead><tr><th>Mã NV</th><th>Nhân viên</th><th>Loại phép</th><th>Thời gian</th><th className="right">Ngày công</th><th>Lý do</th><th>Trạng thái</th></tr></thead>
-            <tbody>
-              {leaves.map(l => (
-                <tr key={l.id} className="clickable" onClick={() => setOpenLeave(l)}>
-                  <td className="mono">{l.employeeCode || '—'}</td><td><b>{l.employee}</b></td><td>{l.type}</td>
-                  <td>{fmtDate(l.fromDate)} – {fmtDate(l.toDate)}</td><td className="right tnum">{l.days}</td>
-                  <td className="muted">{l.reason || '—'}</td><td><Badge text={l.statusText} css={l.statusCss} /></td>
-                </tr>
-              ))}
-              {leaves.length === 0 && <tr><td colSpan={7} className="muted center" style={{ padding: 20 }}>Không có đơn chờ duyệt.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <LeaveDrawer item={openLeave} onClose={() => setOpenLeave(null)} onApprove={approve} />
-    </>
-  )
-}
-
 function Employees() {
   const navigate = useNavigate()
   const [rows, setRows] = useState([])
   const [q, setQ] = useState('')
-  const [dept, setDept] = useState('')
+  const [params] = useSearchParams()
+  const [dept, setDept] = useState(params.get('dept') || '')
   const [depts, setDepts] = useState([])
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(15)
@@ -888,7 +643,7 @@ export default function App() {
     <VinaPageExportProvider>
       <Routes>
         <Route path="/" element={<ShellLayout externalRefresh={copilotRefresh} />}>
-          <Route index element={<Dashboard />} />
+          <Route index element={<DashboardPage />} />
           <Route path="reports" element={<ReportsBI />} />
           <Route path="reports/bhxh-pit" element={<ReportsBI initialTab="bhxh" />} />
           <Route path="bi-pulses" element={<PulseSubscriptionsPage />} />

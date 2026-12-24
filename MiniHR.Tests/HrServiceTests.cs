@@ -156,4 +156,40 @@ public class HrServiceTests
             Assert.Equal(p1, await db.PayrollRuns.CountAsync());
         }
     }
+
+    [Fact]
+    public async Task Policy_StaysInSessionOrg_AndSecondCloseKeepsClosingTime()
+    {
+        var (db, svc, conn) = NewSvc(); using (conn)
+        {
+            var policy = new StatutoryPolicyConfig { OrgId = Guid.NewGuid(), PolicyName = "Thử", EffectiveFrom = new DateTime(2030, 1, 1) };
+            db.StatutoryPolicyConfigs.Add(policy); await db.SaveChangesAsync();
+            Assert.Equal(TenantContext.DefaultOrgId, policy.OrgId);
+            policy.OrgId = Guid.NewGuid(); policy.PolicyName = "Sửa"; await db.SaveChangesAsync();
+            Assert.Equal(TenantContext.DefaultOrgId, (await db.StatutoryPolicyConfigs.AsNoTracking().SingleAsync(x => x.PolicyName == "Sửa")).OrgId);
+
+            await NewEmp(svc); var (_, _, id) = await svc.RunPayrollAsync("2026-06");
+            await svc.ClosePayrollAsync(id); var first = (await db.PayrollRuns.AsNoTracking().SingleAsync(x => x.Id == id)).ClosedAt;
+            await Task.Delay(20); await svc.ClosePayrollAsync(id);
+            Assert.Equal(first, (await db.PayrollRuns.AsNoTracking().SingleAsync(x => x.Id == id)).ClosedAt);
+        }
+    }
+
+    [Fact]
+    public async Task Ess_SameDisplayName_DoesNotOpenAnotherPersonsPayslip()
+    {
+        var (db, svc, conn) = NewSvc(); using (conn)
+        {
+            await NewEmp(svc);
+            var user = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("name", "NV A"), new System.Security.Claims.Claim("email", "ai-do@example.test")], "Test"));
+            Assert.Null(await new EmployeeSelfService(db, new ProductionEnv()).ResolveSelfEmployeeAsync(user, null));
+        }
+    }
+
+    private sealed class ProductionEnv : Microsoft.AspNetCore.Hosting.IWebHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = "Production"; public string ApplicationName { get; set; } = "MiniHR"; public string WebRootPath { get; set; } = "";
+        public Microsoft.Extensions.FileProviders.IFileProvider WebRootFileProvider { get; set; } = null!; public string ContentRootPath { get; set; } = ""; public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = null!;
+    }
 }
+

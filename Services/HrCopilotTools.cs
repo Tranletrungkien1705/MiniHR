@@ -62,7 +62,7 @@ public static partial class HrCopilotPlatformExtensions
                 .SelectMany(c => c.Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
-            if (roles.Count == 0) roles.Add("Nhân viên");
+            if (roles.Count == 0) roles.Add("User"); // không tự gán vai nghiệp vụ
 
             return new CopilotActorContext(
                 UserId: uid,
@@ -73,13 +73,12 @@ public static partial class HrCopilotPlatformExtensions
                 IpAddress: http.Connection.RemoteIpAddress?.ToString());
         }
 
-        // MiniHR is an internal HR workspace without a mandatory login gate;
-        // unauthenticated workspace requests receive standard operational roles (non-Admin).
+        // Đường này không qua cổng đăng nhập nên người chưa đăng nhập chỉ được là khách.
         return new CopilotActorContext(
-            UserId: "hr-workspace",
-            Email: "huong.hl@vinacore.vn",
-            FullName: "Chuyên viên HR & C&B",
-            Roles: ["C&B", "Tuyển dụng", "Nhân viên"],
+            UserId: "guest",
+            Email: null,
+            FullName: "Khách truy cập",
+            Roles: ["Guest"],
             IpAddress: http.Connection.RemoteIpAddress?.ToString());
     }
 }
