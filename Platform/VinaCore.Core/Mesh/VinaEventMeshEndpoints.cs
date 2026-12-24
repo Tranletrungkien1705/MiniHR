@@ -1917,7 +1917,7 @@ public static class VinaEventMeshEndpoints
             ["MiniAccounting"] = Pick("MINIACCOUNTING_INTERNAL_URL", "https://miniaccounting-ezw7.onrender.com"),
             ["PersonalOpsHub"] = Pick("OPSHUB_INTERNAL_URL", "https://personalopshub.onrender.com"),
             ["MiniCSKH"] = Pick("MINICSKH_INTERNAL_URL", "https://minicskh-2afa.onrender.com"),
-            ["MiniGeo"] = Pick(VinaEventMeshHeaders.MiniGeoInternalUrlEnvVar, "https://minigeo-v2.onrender.com")
+            ["MiniGeo"] = Pick(VinaEventMeshHeaders.MiniGeoInternalUrlEnvVar, "https://minigeo.onrender.com")
         };
     }
 

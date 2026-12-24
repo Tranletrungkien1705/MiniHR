@@ -106,10 +106,12 @@ builder.Services.AddAuthorization(o => o.FallbackPolicy = apiGuardPolicy);
 builder.Services.AddFleetObs();
 builder.Services.AddControllers(o => o.Filters.Add(new Microsoft.AspNetCore.Mvc.Authorization.AuthorizeFilter(apiGuardPolicy)));
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p
+    // Không app nào gọi chéo sang đây kèm cookie: chỉ nhận đúng host của app; localhost cho máy phát triển.
     .SetIsOriginAllowed(origin =>
         Uri.TryCreate(origin, UriKind.Absolute, out var u) &&
-        (u.Host == "localhost" || u.Host == "127.0.0.1" ||
-         (u.Scheme == "https" && u.Host.EndsWith(".onrender.com", StringComparison.OrdinalIgnoreCase))))
+        (u.Host is "localhost" or "127.0.0.1"
+            ? !builder.Environment.IsProduction()
+            : u.Scheme == "https" && u.Host == "minihr-yukw.onrender.com"))
     .AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 
 var app = builder.Build();

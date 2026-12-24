@@ -94,6 +94,19 @@ public sealed class PlatformCopilotAndConsentTests : IClassFixture<HrPlatformWeb
         _factory = factory;
     }
 
+    [Theory]
+    [InlineData("https://minihr-yukw.onrender.com", true)]
+    [InlineData("https://ke-la.onrender.com", false)]
+    [InlineData("http://minihr-yukw.onrender.com", false)]
+    public async Task Cors_ChiNhanHostCuaApp(string origin, bool allowed)
+    {
+        using var client = _factory.CreateClient();
+        using var req = new HttpRequestMessage(HttpMethod.Get, "/healthz");
+        req.Headers.Add("Origin", origin);
+        using var res = await client.SendAsync(req);
+        Assert.Equal(allowed, res.Headers.Contains("Access-Control-Allow-Origin"));
+    }
+
     [Fact]
     public async Task ConsentEndpoints_EnforceTier1_AndPersistExportRevoke()
     {
