@@ -25,7 +25,7 @@ public static class HrStatutoryEssServiceExtensions
 
     public static RouteGroupBuilder MapHrStatutoryEssEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        var group = endpoints.MapGroup("/api/v1/hr-suite").WithTags("HR Statutory · ESS · Payroll Locks · 05/QTT-TNCN").RequireAuthorization();
+        var group = endpoints.MapGroup("/api/v1/hr-suite").AddEndpointFilter(MiniHR.Services.SessionTenant.HomeOnly).WithTags("HR Statutory · ESS · Payroll Locks · 05/QTT-TNCN").RequireAuthorization();
 
         group.MapGet("/summary", async (HrStatutoryEssStore store, CancellationToken ct) =>
         {
