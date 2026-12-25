@@ -207,6 +207,7 @@ app.Use(async (ctx, next) =>
     await next();
 });
 app.UseAuthorization();
+app.Use(MiniHR.Services.AccountGate.InvokeAsync);
 
 app.MapGet("/favicon.ico", () =>
 {
