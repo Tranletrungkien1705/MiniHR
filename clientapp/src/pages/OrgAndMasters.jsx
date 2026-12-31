@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { api, exportCurrentTable, fmtMoney, fmtDate } from '../api'
 import { Badge, DataTablePager, DetailDrawer, Field, Flash, Modal } from '../components/EnterprisePrimitives'
 import { useVinaPageExport } from '../vinacore-ui/index.js'
+import './hr-department-workspace.css'
 
 function flattenOrgNodes(nodes, acc = []) {
   for (const n of (nodes || [])) {
@@ -241,8 +242,8 @@ export function Departments({ initialTab = 'list' }) {
   }
 
   return (
-    <>
-      <div className="toolbar">
+    <section className="hr-dept-workspace" data-mode={tab}>
+      <div className="toolbar hr-dept-toolbar">
         <div>
           <h1>Phòng ban & Sơ đồ Tổ chức</h1>
           <div className="muted">Quản lý cơ cấu phòng ban, người phụ trách, định biên quân số và Trung tâm chi phí kế toán.</div>
@@ -253,19 +254,19 @@ export function Departments({ initialTab = 'list' }) {
         <button type="button" className="btn ghost sm" onClick={() => load(1, pageSize)}>Tìm</button>
       </div>
 
-      <div className="hr-tabs">
+      <div className="hr-tabs hr-dept-tabs">
         <button type="button" className={`hr-tab ${tab === 'list' ? 'active' : ''}`} onClick={() => setTab('list')}>Danh sách Phòng ban</button>
         <button type="button" className={`hr-tab ${tab === 'tree' ? 'active' : ''}`} onClick={() => setTab('tree')}>Sơ đồ Tổ chức (Org Chart)</button>
       </div>
 
-      <Flash msg={msg} onClose={() => setMsg(null)} />
+      <div className="hr-dept-status"><Flash msg={msg} onClose={() => setMsg(null)} /></div>
 
       {tab === 'tree' ? (
         <OrgChartView onDeptClick={openDrawer} />
       ) : (
         <>
           <DeptListExportBridge rows={rows} />
-          <div className="card">
+          <div className="card hr-dept-create">
             <div className="form-grid" style={{ alignItems: 'end' }}>
               <Field label="Mã bộ phận"><input value={f.code} onChange={e => setF({ ...f, code: e.target.value })} placeholder="VD: MKT" /></Field>
               <Field label="Tên phòng ban *"><input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} placeholder="VD: Truyền thông" /></Field>
@@ -287,8 +288,8 @@ export function Departments({ initialTab = 'list' }) {
             </div>
           </div>
 
-          <div className="card" style={{ padding: 0 }}>
-            <div className="table-wrap">
+          <div className="card hr-dept-list" style={{ padding: 0 }}>
+            <div className="table-wrap hr-dept-table">
               <table>
                 <thead>
                   <tr>
@@ -306,7 +307,7 @@ export function Departments({ initialTab = 'list' }) {
                       <td className="mono">{d.costCenterCode || 'Chưa gán'}</td>
                       <td className="right tnum"><b>{d.headcount}</b> / {d.budgetHeadcount || 'Chưa gán'}</td>
                       <td className="right" onClick={ev => ev.stopPropagation()}>
-                        <div style={{ display: 'inline-flex', gap: 6 }}>
+                        <div className="hr-dept-actions" style={{ display: 'inline-flex', gap: 6 }}>
                           <button type="button" className="btn xs ghost" onClick={() => openDrawer(d)}>Sửa</button>
                           <button type="button" className="btn xs danger" onClick={() => removeDept(d)}>Xóa</button>
                         </div>
@@ -368,7 +369,7 @@ export function Departments({ initialTab = 'list' }) {
           </div>
         </div>
       </DetailDrawer>
-    </>
+    </section>
   )
 }
 

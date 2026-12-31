@@ -1,0 +1,41 @@
+/* Department list only: one connected work surface, native controls and table. */
+.hr-dept-workspace[data-mode="tree"]{display:contents}
+.hr-dept-workspace[data-mode="tree"]>.hr-dept-status{display:contents}
+.hr-dept-workspace[data-mode="list"]{width:100%;min-width:0;max-width:100%;border:1px solid var(--brand-border);border-radius:14px;background:var(--surface);box-shadow:var(--shadow-sm)}
+.hr-dept-workspace[data-mode="list"]>.hr-dept-toolbar{display:grid;grid-template-columns:minmax(230px,1fr) minmax(160px,260px) auto;align-items:end;gap:10px;margin:0!important;padding:18px 20px;background:#203a56;color:#fff;border-radius:13px 13px 0 0}
+.hr-dept-workspace[data-mode="list"]>.hr-dept-toolbar>div:first-child{min-width:0}
+.hr-dept-workspace[data-mode="list"]>.hr-dept-toolbar h1{font-size:clamp(21px,2.1vw,28px);line-height:1.25;color:#fff;margin-bottom:6px}
+.hr-dept-workspace[data-mode="list"]>.hr-dept-toolbar .muted{color:#e0eaf5;line-height:1.5}
+.hr-dept-workspace[data-mode="list"]>.hr-dept-toolbar>.sp{display:none}
+.hr-dept-workspace[data-mode="list"]>.hr-dept-toolbar>input{width:100%;max-width:none!important}
+.hr-dept-workspace[data-mode="list"]>.hr-dept-toolbar>button.btn{background:#fff;color:#203a56;border-color:#d8e6f4}
+.hr-dept-workspace[data-mode="list"]>.hr-dept-toolbar>button.btn:hover:not(:disabled){background:#e9f2fc;color:#203a56}
+.hr-dept-workspace[data-mode="list"]>.hr-dept-tabs{display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin:0!important;padding:7px 14px;border:0;border-bottom:1px solid var(--brand-border);border-radius:0;background:var(--surface-subtle)}
+.hr-dept-workspace[data-mode="list"] .hr-dept-tabs>button{min-height:44px!important;min-width:44px;text-align:left;white-space:normal;border:1px solid transparent;transition:background-color .16s,color .16s,border-color .16s}
+.hr-dept-workspace[data-mode="list"] .hr-dept-tabs>button.active{background:var(--brand-soft);color:var(--brand-hover);border-color:var(--brand-border);box-shadow:none}
+.hr-dept-workspace[data-mode="list"]>.hr-dept-status{height:58px;display:flex;align-items:center;padding:3px 14px;overflow:auto;border-bottom:1px solid var(--border)}
+.hr-dept-workspace[data-mode="list"]>.hr-dept-status>*{min-width:0;width:100%;margin:0!important}
+.hr-dept-workspace[data-mode="list"]>.hr-dept-status>.flash{padding:3px 8px!important}
+.hr-dept-workspace[data-mode="list"]>.hr-dept-create,.hr-dept-workspace[data-mode="list"]>.hr-dept-list{min-width:0;max-width:100%;margin:0!important;border:0;border-radius:0;box-shadow:none}
+.hr-dept-workspace[data-mode="list"]>.hr-dept-create{padding:14px 16px!important;background:var(--surface-subtle);border-bottom:1px solid var(--brand-border)}
+.hr-dept-workspace[data-mode="list"]>.hr-dept-create .form-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 12px}
+.hr-dept-workspace[data-mode="list"]>.hr-dept-create .form-grid>*{min-width:0}
+.hr-dept-workspace[data-mode="list"]>.hr-dept-list{border-radius:0 0 13px 13px}
+.hr-dept-workspace[data-mode="list"]>.hr-dept-list>.hr-dept-table{width:100%;max-width:100%;min-width:0;min-height:220px;max-height:min(60vh,560px);overflow:auto;border:0;border-radius:0;background:var(--surface);scrollbar-gutter:stable}
+.hr-dept-workspace[data-mode="list"] .hr-dept-table>table{min-width:830px;width:100%;border-collapse:separate;border-spacing:0}
+.hr-dept-workspace[data-mode="list"] .hr-dept-table th{color:var(--text-secondary);background:var(--surface-subtle);text-transform:none;letter-spacing:0;z-index:2}
+.hr-dept-workspace[data-mode="list"] .hr-dept-table td{padding:10px 12px;white-space:normal;overflow-wrap:anywhere;transition:background-color .16s}
+.hr-dept-workspace[data-mode="list"] .hr-dept-table tr.clickable:hover>td{background:var(--brand-soft)}
+.hr-dept-workspace[data-mode="list"] .hr-dept-table tr.clickable>td:last-child,.hr-dept-workspace[data-mode="list"] .hr-dept-table th:last-child{position:sticky;right:0;background:var(--surface);box-shadow:-5px 0 8px -7px #203a5666}
+.hr-dept-workspace[data-mode="list"] .hr-dept-table th:last-child{z-index:3;background:var(--surface-subtle)}
+.hr-dept-workspace[data-mode="list"] .hr-dept-table .hr-dept-actions{white-space:nowrap;align-items:center}
+.hr-dept-workspace[data-mode="list"]>.hr-dept-list .hr-pager{border-radius:0 0 13px 13px;background:var(--surface-subtle)}
+.hr-dept-workspace[data-mode="list"] button.btn,.hr-dept-workspace[data-mode="list"] .hr-page-btn,.hr-dept-workspace[data-mode="list"] .detail-drawer-close{min-height:44px!important;min-width:44px!important;height:auto!important;transition:background-color .16s,border-color .16s,color .16s,box-shadow .16s}
+.hr-dept-workspace[data-mode="list"] :is(input,select){min-width:0;min-height:44px!important}
+.hr-dept-workspace[data-mode="list"] :is(button,input,select,a):focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.hr-dept-workspace[data-mode="list"] .detail-drawer .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.hr-dept-workspace[data-mode="list"] .detail-drawer-foot{flex-wrap:wrap;gap:8px}
+@media(min-width:1120px){.hr-dept-workspace[data-mode="list"]>.hr-dept-create .form-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:800px){.hr-dept-workspace[data-mode="list"]>.hr-dept-toolbar{grid-template-columns:minmax(0,1fr) auto;padding:12px 14px}.hr-dept-workspace[data-mode="list"]>.hr-dept-toolbar>div:first-child{grid-column:1/-1}.hr-dept-workspace[data-mode="list"]>.hr-dept-create .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.hr-dept-workspace[data-mode="list"] .hr-dept-table{max-height:58vh}}
+@media(max-width:470px){.hr-dept-workspace[data-mode="list"]>.hr-dept-tabs{padding:6px 8px;gap:4px}.hr-dept-workspace[data-mode="list"]>.hr-dept-tabs>button{flex:1 1 115px;padding:7px 9px}.hr-dept-workspace[data-mode="list"]>.hr-dept-create{padding:10px!important}.hr-dept-workspace[data-mode="list"]>.hr-dept-create .form-grid{grid-template-columns:minmax(0,1fr);gap:8px}.hr-dept-workspace[data-mode="list"] .detail-drawer .form-grid{grid-template-columns:minmax(0,1fr)}.hr-dept-workspace[data-mode="list"]>.hr-dept-list .hr-pager{padding:9px;gap:6px}.hr-dept-workspace[data-mode="list"]>.hr-dept-list .hr-pager-controls{max-width:100%}}
+@media(prefers-reduced-motion:reduce){.hr-dept-workspace[data-mode="list"] *{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
