@@ -12,6 +12,7 @@ import { PulseSubscriptionsPage } from './pages/PulseSubscriptionsPage'
 import { ChecklistsPage, PerformanceOKR, RecruitmentATS } from './pages/RecruitmentAndPerformance'
 import { EssPortalPage } from './pages/EssPortalPage'
 import DashboardPage from './pages/DashboardPage'
+import { HrChrome, HrPending } from './components/hrMotion.jsx'
 const HrComplianceEssPage = lazy(() => import('./pages/HrComplianceEssPage').then(m => ({ default: m.HrComplianceEssPage })))
 import {
   VinaFloatingBulkBar,
@@ -287,11 +288,7 @@ function ShellLayout({ externalRefresh = 0 }) {
   }, [])
 
   if (!isPublicSnapshot && (!session.checked || (!session.authenticated && !loggedOut && (!ssoError || ssoRetrying)))) {
-    return (
-      <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', color: '#e2e8f0', padding: 24, textAlign: 'center', fontSize: 15, fontWeight: 600 }}>
-        Đang đồng bộ phiên đăng nhập tập trung MiniSSO...
-      </div>
-    )
+    return <HrPending full scene="session" label="Đang đồng bộ phiên đăng nhập tập trung MiniSSO..." />
   }
 
   if (!isPublicSnapshot && !session.authenticated) {
@@ -320,7 +317,7 @@ function ShellLayout({ externalRefresh = 0 }) {
   }
 
   return (
-    <div className="vsky-shell">
+    <HrChrome>
       <VinaRowDetailHost />
       <VinaSkyTopbar
         brandName="MiniHR"
@@ -328,11 +325,12 @@ function ShellLayout({ externalRefresh = 0 }) {
         brandMark="MH"
         onBrandClick={() => navigate('/')}
         groups={skyGroups}
+        activePath={loc.pathname}
         onNavigate={(item) => item?.to && navigate(item.to)}
         showAppSwitcher={true}
         rightSlot={
           <>
-            <button type="button" className="hr-top-btn hr-cmd-btn" onClick={() => setCmdOpen(true)} title="Tìm nhanh (Ctrl+K)">
+            <button type="button" className="hr-top-btn hr-cmd-btn" data-suite-action onClick={() => setCmdOpen(true)} title="Tìm nhanh (Ctrl+K)">
               <Icon name="search" size={14} /><span className="hr-cmd-label">Tìm nhanh</span><span className="hr-kbd">Ctrl+K</span>
             </button>
             {session.authenticated && <VinaNotifBell />}
@@ -469,7 +467,7 @@ function ShellLayout({ externalRefresh = 0 }) {
           </div>
         </div>
       )}
-    </div>
+    </HrChrome>
   )
 }
 
@@ -664,7 +662,7 @@ export default function App() {
           <Route path="payrolls/:id" element={<PayrollDetailPage />} />
           <Route path="commissions" element={<Commissions />} />
           <Route path="ess" element={<EssPortalPage />} />
-          <Route path="hr-compliance" element={<Suspense fallback={<div className="card"><p className="muted">Đang tải phân hệ BHXH 2024 &amp; ESS…</p></div>}><HrComplianceEssPage /></Suspense>} />
+          <Route path="hr-compliance" element={<Suspense fallback={<HrPending scene="ledger" label="Đang tải phân hệ BHXH 2024 &amp; ESS…" />}><HrComplianceEssPage /></Suspense>} />
         </Route>
       </Routes>
 

@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, downloadExport, fmtDate, fmtMoney, vnPeriodIso } from '../api'
 import { Flash } from '../components/EnterprisePrimitives'
+import { HrPending } from '../components/hrMotion.jsx'
 import { LeaveDrawer } from './TimeAndLeave'
 import { VinaWorkflowMap, useVinaPageExport } from '../vinacore-ui/index.js'
 import { VinaScene } from '../scene/VinaScene.jsx'
@@ -18,7 +19,7 @@ function useBlock(get) {
   useEffect(() => { load() }, [load])
   return [data, load]
 }
-const Wait = () => <div className="of-wait" role="status" aria-label="Đang tải" />
+const Wait = ({ label, scene }) => <HrPending compact label={label} scene={scene} />
 const Fail = ({ again }) => <p className="of-fail" role="alert">Không tải được. <button type="button" className="of-link" style={{ border: 0, background: 'none', padding: 0, cursor: 'pointer' }} onClick={again}>Thử lại</button></p>
 
 export default function DashboardPage() {
@@ -84,12 +85,12 @@ export default function DashboardPage() {
         <Flash msg={msg} onClose={() => setMsg(null)} />
         <section className="of-hero">
           {d ? <><h1><strong>{num(d.headcount)}</strong>người đang làm việc</h1><p>{d.onLeave ? `${num(d.onLeave)} người nghỉ phép.` : 'Không ai nghỉ phép.'} {waiting ? <Link to={d.pendingLeaves ? '/leaves' : '/overtimes'}>{num(waiting)} đơn đang chờ duyệt</Link> : 'Không còn đơn nào chờ duyệt.'}</p></>
-            : d === null ? <><h1>Người đang làm việc</h1><Fail again={loadDash} /></> : <Wait />}
+            : d === null ? <><h1>Người đang làm việc</h1><Fail again={loadDash} /></>  : <Wait label="Đang tải tổng quan nhân sự…" scene="roster" />}
         </section>
 
         <section>
-          <div className="of-top"><h2>Đơn nghỉ chờ bạn</h2><Link className="of-link" to="/leaves">Tất cả đơn</Link></div>
-          {leaves === undefined ? <Wait /> : leaves === null ? <Fail again={loadLeaves} /> : leaves.length === 0 ? <p className="of-note">Không có đơn nào chờ duyệt.</p> : (
+          <div className="of-top"><h2>Đơn nghỉ chờ bạn</h2><Link className="of-link" data-suite-action to="/leaves">Tất cả đơn</Link></div>
+          {leaves === undefined ? <Wait label="Đang tải đơn nghỉ chờ duyệt…" scene="roster" /> : leaves === null ? <Fail again={loadLeaves} /> : leaves.length === 0 ? <p className="of-note">Không có đơn nào chờ duyệt.</p> : (
             <ul className="of-ask">
               {leaves.slice(0, 5).map((l) => (
                 <li key={l.id}><button type="button" onClick={() => setOpen(l)}><strong>{l.employee}</strong><span>{num(l.days)} ngày</span><span>{l.type}</span><span>{fmtDate(l.fromDate)} – {fmtDate(l.toDate)}</span></button></li>
@@ -99,8 +100,8 @@ export default function DashboardPage() {
         </section>
 
         <section>
-          <div className="of-top"><h2>Chấm công {month(period).toLowerCase()}</h2><Link className="of-link" to="/attendance">Bảng công</Link></div>
-          {day === undefined ? <Wait /> : day === null ? <Fail again={loadAtt} /> : !day.some((x) => x.n) ? <p className="of-note">Chưa có lượt chấm công nào.</p> : (
+          <div className="of-top"><h2>Chấm công {month(period).toLowerCase()}</h2><Link className="of-link" data-suite-action to="/attendance">Bảng công</Link></div>
+          {day === undefined ? <Wait label="Đang tải bảng chấm công…" scene="ledger" /> : day === null ? <Fail again={loadAtt} /> : !day.some((x) => x.n) ? <p className="of-note">Chưa có lượt chấm công nào.</p> : (
             <>
               <div className="of-day" aria-hidden="true">{day.map((x) => x.n > 0 && <i key={x.label} style={{ flexGrow: x.n, flexBasis: 0, background: x.c }} title={`${x.label}: ${num(x.n)}`} />)}</div>
               <dl className="of-keys">{day.map((x) => <div key={x.label} style={{ '--c': x.c }}><dt>{x.label}</dt><dd>{num(x.n)}</dd></div>)}</dl>
@@ -109,8 +110,8 @@ export default function DashboardPage() {
         </section>
 
         <section>
-          <div className="of-top"><h2>Lương thực nhận</h2><Link className="of-link" to="/payrolls">Bảng lương</Link></div>
-          {pays === undefined ? <Wait /> : pays === null ? <Fail again={loadPays} /> : months.length === 0 ? <p className="of-note">Chưa tính kỳ lương nào.</p> : (
+          <div className="of-top"><h2>Lương thực nhận</h2><Link className="of-link" data-suite-action to="/payrolls">Bảng lương</Link></div>
+          {pays === undefined ? <Wait label="Đang tải kỳ bảng lương…" scene="ledger" /> : pays === null ? <Fail again={loadPays} /> : months.length === 0 ? <p className="of-note">Chưa tính kỳ lương nào.</p> : (
             <ul className="of-pay">
               {months.map((p) => (
                 <li key={p.id}><Link to={`/payrolls/${p.id}`} title={fmtMoney(p.total)}><b>{(Number(p.total) / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} triệu</b><span><i style={{ height: `${Math.round((Number(p.total) / top) * 100)}%` }} /></span><small>{month(p.period).replace('Tháng ', 'T')}</small></Link></li>

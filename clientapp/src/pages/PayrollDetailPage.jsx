@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { HrPending } from '../components/hrMotion.jsx'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   api,
@@ -257,11 +258,7 @@ export function PayrollDetailPage() {
   }
 
   if (loading) {
-    return (
-      <div className="card">
-        <p className="muted">Đang tải chi tiết kỳ bảng lương…</p>
-      </div>
-    )
+    return <HrPending scene="ledger" label="Đang tải chi tiết kỳ bảng lương…" />
   }
 
   if (!run) {

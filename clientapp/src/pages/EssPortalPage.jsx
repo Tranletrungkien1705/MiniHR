@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { HrPending } from '../components/hrMotion.jsx'
 import { api, exportCurrentTable, fetchExportBlob, fmtDate, fmtMoney, LEAVESESSIONS, LEAVETYPES, vnTodayIso } from '../api'
 import { Badge, Field, Flash, Icon, Modal, ShiftConflictAlert } from '../components/EnterprisePrimitives'
 import { openVinaPdfPreview, useVinaPageExport } from '../vinacore-ui/index.js'
@@ -127,7 +128,7 @@ export function EssPortalPage() {
   useVinaPageExport(exportConfig, [exportConfig])
 
   if (loading && !balance) {
-    return <div className="card"><p className="muted">Đang tải Cổng Nhân viên Tự phục vụ (ESS)…</p></div>
+    return <HrPending scene="roster" label="Đang tải Cổng Nhân viên Tự phục vụ (ESS)…" />
   }
 
   const emp = payslipData?.employee

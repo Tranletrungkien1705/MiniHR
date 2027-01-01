@@ -1,3 +1,4 @@
+import { useSuiteMotionPolicy } from '../../components/suiteMotion.jsx';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import VinaAmbientCanvas from './VinaAmbientCanvas.jsx';
@@ -18,6 +19,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 }
 
 export function useVinaEffects() {
+  const policy = useSuiteMotionPolicy();
   const [cfg, setCfg] = useState(() => getEffectsConfig());
   useEffect(() => {
     setCfg(getEffectsConfig());
@@ -25,6 +27,8 @@ export function useVinaEffects() {
   }, []);
   return {
     ...cfg,
+    motionAllowed: Boolean(policy & 1),
+    microMotionAllowed: Boolean(policy & 2) && cfg.microEnabled,
     presets: VINA_EFFECT_PRESETS,
     setPreset: (preset) => setEffectsConfig({ preset }),
     setMicroEnabled: (microEnabled) => setEffectsConfig({ microEnabled }),
@@ -61,7 +65,7 @@ export function VinaCountUp({ value, duration = 520, className = '' }) {
   const [display, setDisplay] = useState(value);
 
   useEffect(() => {
-    if (!parsed || !cfg.microEnabled || cfg.reducedMotion || parsed.target === 0) {
+    if (!parsed || !cfg.microMotionAllowed || cfg.reducedMotion || parsed.target === 0) {
       setDisplay(value);
       return undefined;
     }
@@ -83,7 +87,7 @@ export function VinaCountUp({ value, duration = 520, className = '' }) {
     };
     rafId = window.requestAnimationFrame(tick);
     return () => { if (rafId) window.cancelAnimationFrame(rafId); };
-  }, [value, parsed, duration, cfg.microEnabled, cfg.reducedMotion]);
+  }, [value, parsed, duration, cfg.microMotionAllowed, cfg.reducedMotion]);
 
   return <span className={`tabular-nums ${className}`.trim()}>{display}</span>;
 }
@@ -160,6 +164,7 @@ export function VinaLedMatrixTicker({
   const cfg = useVinaEffects();
 
   useEffect(() => {
+    if (!cfg.microMotionAllowed) return undefined;
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
     const ctx = canvas.getContext('2d');
@@ -219,12 +224,12 @@ export function VinaLedMatrixTicker({
       if (rafId) window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', syncSize);
     };
-  }, [text, tone, speed, cfg.reducedMotion, cfg.microEnabled]);
+    }, [text, tone, speed, cfg.reducedMotion, cfg.microMotionAllowed]);
 
   return (
     <div className={`vefx-led-wrap ${className}`.trim()} role="status" aria-label={text}>
       {badge ? <span className="vefx-led-badge">{badge}</span> : null}
-      <canvas ref={canvasRef} className="vefx-led-canvas" />
+      {cfg.microMotionAllowed ? <canvas ref={canvasRef} className="vefx-led-canvas" /> : <span style={{ color: "#e5e7eb", fontSize: 12, overflowWrap: "anywhere" }}>{text}</span>}
     </div>
   );
 }
@@ -236,7 +241,7 @@ export function VinaLedMatrixTicker({
 export function VinaEffectsBackdrop({ preset: overridePreset = null, mode = 'global' }) {
   const cfg = useVinaEffects();
   const activePreset = overridePreset || ((cfg.reducedMotion && !cfg.userOverride) ? 'clean' : cfg.preset);
-  if (!activePreset || activePreset === 'clean') return null;
+  if (!cfg.motionAllowed || !activePreset || activePreset === 'clean') return null;
 
   const contained = mode === 'contained';
   const isVanta = activePreset.startsWith('vanta-');
@@ -271,24 +276,42 @@ const SparklesIcon = () => (
 export function VinaEffectsButton({ brandName = 'VinaCore' }) {
   const cfg = useVinaEffects();
   const [open, setOpen] = useState(false);
+  const trigger = useRef(null);
+  const popover = useRef(null);
+  const close = () => { setOpen(false); trigger.current?.focus({ preventScroll: true }); };
 
   useEffect(() => {
     if (!open) return undefined;
-    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+    const controls = () => Array.from(popover.current?.querySelectorAll('button:not([disabled])') || []);
+    controls()[0]?.focus({ preventScroll: true });
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+      if (e.key !== 'Tab') return;
+      const buttons = controls();
+      const first = buttons[0], last = buttons[buttons.length - 1];
+      if (!first || !last) return;
+      const active = document.activeElement;
+      if (!popover.current?.contains(active) || (e.shiftKey && active === first) || (!e.shiftKey && active === last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus({ preventScroll: true });
+      }
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
 
   const currentObj = VINA_EFFECT_PRESETS.find((p) => p.id === cfg.preset) || VINA_EFFECT_PRESETS[0];
-  const hasBackdrop = cfg.preset !== 'clean' && (!cfg.reducedMotion || cfg.userOverride);
+  const hasBackdrop = cfg.motionAllowed && cfg.preset !== 'clean' && (!cfg.reducedMotion || cfg.userOverride);
 
   return (
     <>
       <button
         type="button"
+        ref={trigger}
         data-testid="vina-effects-btn"
         className={`vefx-trigger-btn${hasBackdrop ? ' is-active' : ''}`}
-        title={`Hiệu ứng giao diện: ${currentObj.label}`}
+        aria-label={`Hiệu ứng giao diện: ${currentObj.label}`}
+        title={`Hiệu ứng giao diện: ${currentObj.label}${cfg.preset !== 'clean' && !cfg.motionAllowed ? ' (tạm dừng chuyển động)' : ''}`}
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
@@ -300,9 +323,9 @@ export function VinaEffectsButton({ brandName = 'VinaCore' }) {
       {open && typeof document !== 'undefined' && document.body && createPortal(
         <div
           className="vefx-popover-backdrop"
-          onClick={(e) => { if (e.target === e.currentTarget) setOpen(false); }}
+          onClick={(e) => { if (e.target === e.currentTarget) close(); }}
         >
-          <div className="vefx-popover" role="dialog" aria-label="Tùy chỉnh hiệu ứng giao diện 3 tầng">
+          <div ref={popover} className="vefx-popover" role="dialog" aria-modal="true" aria-label="Tùy chỉnh hiệu ứng giao diện 3 tầng">
             <div className="vefx-pop-head">
               <div>
                 <h3 className="vefx-pop-title">Studio Hiệu ứng · {brandName}</h3>
@@ -310,14 +333,14 @@ export function VinaEffectsButton({ brandName = 'VinaCore' }) {
                   Đồng bộ 3 tầng (React Micro-UX · Canvas 4 Mùa/Nơ-ron · Vanta WebGL 3D)
                 </div>
               </div>
-              <button type="button" className="vefx-close-btn" aria-label="Đóng" onClick={() => setOpen(false)}>✕</button>
+              <button type="button" className="vefx-close-btn" aria-label="Đóng" onClick={close}>✕</button>
             </div>
 
             <div className="vefx-tier-sec" style={{ marginTop: 4 }}>
               <div className="vefx-tier-label">Tầng 1 — LED Matrix & Tương tác KPI</div>
               <VinaLedMatrixTicker
-                text={`${String(brandName || 'VINACORE').toUpperCase()}  |  HE THONG SAN SANG  |  CHUAN 1440X900 & 390X844`}
-                badge="LIVE"
+                text={`${String(brandName || 'VINACORE').toUpperCase()}  |  STUDIO HIEU UNG`}
+                badge={cfg.microMotionAllowed ? "FX" : "TĨNH"}
               />
               <div className="vefx-toggle-row" style={{ marginTop: 8 }}>
                 <div>
@@ -327,11 +350,13 @@ export function VinaEffectsButton({ brandName = 'VinaCore' }) {
                 <button
                   type="button"
                   data-testid="vina-effects-micro-toggle"
+                  aria-pressed={cfg.microEnabled}
+                  aria-label="Tương tác nút và chỉ số"
                   className="vefx-trigger-btn is-active"
                   style={{ height: 28, fontSize: 11.5 }}
                   onClick={() => cfg.setMicroEnabled(!cfg.microEnabled)}
                 >
-                  {cfg.microEnabled ? 'Đang BẬT' : 'Đang TẮT'}
+                  {cfg.microEnabled ? (cfg.microMotionAllowed ? 'Đang BẬT' : 'Bật · tạm dừng') : 'Đang TẮT'}
                 </button>
               </div>
             </div>
@@ -347,7 +372,8 @@ export function VinaEffectsButton({ brandName = 'VinaCore' }) {
                       type="button"
                       data-testid={`vina-effect-preset-${p.id}`}
                       className={`vefx-preset-item${selected ? ' is-selected' : ''}`}
-                      onClick={() => cfg.setPreset(p.id)}
+                      aria-pressed={selected}
+                      onClick={() => { cfg.setPreset(p.id); close(); }}
                     >
                       <div>
                         <div className="vefx-preset-name">{p.label}</div>

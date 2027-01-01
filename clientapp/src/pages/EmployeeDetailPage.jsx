@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { HrPending } from '../components/hrMotion.jsx'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   api,
@@ -368,11 +369,7 @@ export function EmployeeDetailPage() {
   ]
 
   if (loading) {
-    return (
-      <div className="card">
-        <p className="muted">Đang tải hồ sơ nhân sự 360°…</p>
-      </div>
-    )
+    return <HrPending scene="roster" label="Đang tải hồ sơ nhân sự 360°…" />
   }
 
   if (!isNew && !emp) {
