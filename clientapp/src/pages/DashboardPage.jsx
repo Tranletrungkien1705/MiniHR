@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api, downloadExport, fmtDate, fmtMoney, vnPeriodIso } from '../api'
 import { Flash } from '../components/EnterprisePrimitives'
 import { HrPending } from '../components/hrMotion.jsx'
+import { useSuiteMotionPolicy } from '../components/suiteMotion.jsx'
 import { LeaveDrawer } from './TimeAndLeave'
 import { VinaWorkflowMap, useVinaPageExport } from '../vinacore-ui/index.js'
 import { VinaScene } from '../scene/VinaScene.jsx'
@@ -24,6 +25,7 @@ const Fail = ({ again }) => <p className="of-fail" role="alert">Không tải đ�
 
 export default function DashboardPage() {
   const navigate = useNavigate()
+  const officeMotion = Boolean(useSuiteMotionPolicy() & 2)
   const period = vnPeriodIso()
   const [d, loadDash] = useBlock(() => api.dashboard().then((r) => r.data))
   const [depts, loadDepts] = useBlock(() => api.departments().then(list))
@@ -47,6 +49,7 @@ export default function DashboardPage() {
     return [...all.slice(0, 5), { label: `${all.length - 5} phòng khác`, value: all.slice(5).reduce((s, x) => s + x.value, 0) }]
   }, [d, depts])
   const items = useMemo(() => floors.map((x) => ({ label: x.label, note: `${num(x.value)} người` })), [floors])
+  const pickFloor = (i) => floors[i] && navigate(floors[i].id ? `/employees?dept=${floors[i].id}` : '/employees')
 
   const approve = async (id, ok, level = null) => {
     try {
@@ -76,11 +79,6 @@ export default function DashboardPage() {
 
   return (
     <div className="of" data-dash="cot-dung">
-      <div className="of-tower">
-        <VinaScene load={() => import('../scene/office.js')} data={floors} items={items} onPick={(i) => floors[i] && navigate(floors[i].id ? `/employees?dept=${floors[i].id}` : '/employees')} label="Tòa nhà, mỗi tầng một phòng ban" />
-        {d && !floors.length && <p className="of-none">Tòa nhà chưa có ai</p>}
-      </div>
-
       <div className="of-main">
         <Flash msg={msg} onClose={() => setMsg(null)} />
         <section className="of-hero">
@@ -119,6 +117,25 @@ export default function DashboardPage() {
             </ul>
           )}
         </section>
+      </div>
+
+      <div className={'of-tower' + (officeMotion ? '' : ' is-static')}>
+        {officeMotion ? (
+          <VinaScene load={() => import('../scene/office.js')} data={floors} items={items} onPick={pickFloor} label="Tòa nhà, mỗi tầng một phòng ban" />
+        ) : (
+          <section className="of-office-static" aria-label="Cơ cấu phòng ban">
+            <div className="of-office-heading">
+              <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path d="M8 41V14l16-7 16 7v27M16 41V19M24 41V16M32 41V19M3 41h42" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+              <div><h2>Cơ cấu phòng ban</h2><p>Danh sách phòng ban</p></div>
+            </div>
+            {d === undefined ? <p className="of-office-note">Đang tải cơ cấu phòng ban…</p> : d === null ? <p className="of-office-note">Không tải được cơ cấu phòng ban.</p> : floors.length > 0 && (
+              <ul className="of-roster">
+                {floors.map((floor, i) => <li key={floor.label + ':' + i}><button type="button" data-suite-action onClick={() => pickFloor(i)}><span>{floor.label}</span><strong>{items[i].note}</strong></button></li>)}
+              </ul>
+            )}
+          </section>
+        )}
+        {d && !floors.length && <p className="of-none">Tòa nhà chưa có ai</p>}
       </div>
 
       <div className="of-flow"><VinaWorkflowMap title="Quy trình nhân sự" steps={steps} activeStepId={waiting ? 'b4' : 'b5'} onSelectStep={(s) => s?.to && navigate(s.to)} defaultCollapsed /></div>
