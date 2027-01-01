@@ -134,6 +134,39 @@ function pickPrompts(...candidates) {
 
 const ACTION_STATUS = { Confirmed: 'Đã thực hiện', Cancelled: 'Đã hủy', Expired: 'Đã quá hạn' };
 
+const INLINE_PHONE_COPILOT_CSS = '@media (max-width:640px){:host(.vc-copilot-phone-ready) .vc-copilot-fab{display:none!important}}';
+
+// Optional presentation bridge for an existing, single closed-shadow drawer.
+// A request changes open state only; it never sends a prompt or invokes an action.
+function useInlinePhoneLauncher(launcher, open, setOpen, closeRef, floatingRef) {
+  const handled = useRef(launcher?.requestId ?? 0);
+  const fromInline = useRef(false);
+  const previous = useRef(open);
+  const requestId = launcher?.requestId ?? 0;
+  const anchor = launcher?.focusRef;
+  const onOpenChange = launcher?.onOpenChange;
+  useEffect(() => {
+    if (requestId === handled.current) return;
+    handled.current = requestId;
+    fromInline.current = true;
+    setOpen(true);
+  }, [requestId, setOpen]);
+  useEffect(() => {
+    onOpenChange?.(open);
+    if (fromInline.current && open && !previous.current) {
+      closeRef.current?.focus({ preventScroll: true });
+    }
+    if (fromInline.current && !open && previous.current) {
+      fromInline.current = false;
+      const inline = anchor?.current;
+      const desktop = floatingRef.current;
+      const target = inline?.isConnected && inline.getClientRects().length ? inline : desktop;
+      if (target?.isConnected && target.getClientRects().length) target.focus({ preventScroll: true });
+    }
+    previous.current = open;
+  }, [open, onOpenChange, anchor, closeRef, floatingRef]);
+}
+
 export function VinaCopilotDrawer({
   apiBase = '',
   botName = 'VinaCore Copilot',
@@ -145,6 +178,7 @@ export function VinaCopilotDrawer({
   ssoLoginUrl = null,
   defaultOpen = false,
   useClosedShadow = true,
+  inlinePhoneLauncher = null,
   edgeClient = null,
   onActionConfirmed = null,
   onClientAction = null,
@@ -165,6 +199,9 @@ export function VinaCopilotDrawer({
   const cachedInit = loadLocalCache();
 
   const [open, setOpen] = useState(defaultOpen);
+  const drawerCloseRef = useRef(null);
+  const floatingRef = useRef(null);
+  useInlinePhoneLauncher(inlinePhoneLauncher, open, setOpen, drawerCloseRef, floatingRef);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [authLocked, setAuthLocked] = useState(false);
@@ -576,10 +613,11 @@ export function VinaCopilotDrawer({
   const isStreaming = Boolean(streamingState);
 
   return (
-    <VinaSecureShadowHost enabled={useClosedShadow}>
+    <VinaSecureShadowHost enabled={useClosedShadow} className={inlinePhoneLauncher ? "vc-copilot-phone-host" + (inlinePhoneLauncher.available ? " vc-copilot-phone-ready" : "") : undefined} extraCss={inlinePhoneLauncher ? INLINE_PHONE_COPILOT_CSS : ""}>
       <button
         type="button"
         className="vc-copilot-fab"
+        ref={floatingRef}
         onClick={() => setOpen((prev) => !prev)}
         aria-label={`Mở ${effectiveBotName} (Alt+C)`}
         title="Trợ lý AI Hành động (Alt+C)"
@@ -660,6 +698,7 @@ export function VinaCopilotDrawer({
                       style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
                       onClick={() => setOpen(false)}
                       aria-label="Đóng Copilot"
+                      ref={drawerCloseRef}
                     >
                       ✕
                     </button>

@@ -62,3 +62,67 @@ html body .hr-shell[data-suite-motion-root] :is(button,a).hr-top-btn:hover {
 }
 
 .hr-pending.suite-wait--full { --suite-muted:var(--suite-boot-muted); --suite-wait-track:var(--suite-boot-rim); --suite-wait-accent:var(--suite-boot-accent); }
+
+/* Suite-approved HR roster glyph, in a round native mark rather than initials. */
+html body .hr-shell[data-suite-motion-root] .vsky-topbar .vsky-brand-mark {
+  border-radius:50%; border:1px solid var(--suite-rim); display:grid; place-items:center;
+}
+html body .hr-shell[data-suite-motion-root] .vsky-topbar .hr-copilot-launcher {
+  display:none;
+}
+@media (max-width:640px) {
+  html body .hr-shell[data-suite-motion-root] .vsky-topbar .hr-copilot-launcher {
+    display:inline-flex; align-items:center; justify-content:center; flex:0 0 44px;
+    width:44px; min-width:44px; height:44px; min-height:44px; padding:0;
+    color:var(--suite-chrome-ink); background:transparent;
+  }
+  html body .hr-shell[data-suite-motion-root] .vsky-topbar .hr-copilot-launcher:is(:hover,[aria-expanded="true"]) {
+    color:var(--suite-chrome-ink); background:var(--suite-hover);
+  }
+}
+
+/* Phone chrome: the native assistant and logout controls occupy the first row.
+   Both remain the same actions; their reserved space keeps the brand/menu visible. */
+.hr-logout-icon { display:none; }
+@media (max-width:640px) {
+  html body .hr-shell[data-suite-motion-root] > .vsky-topbar {
+    grid-template-columns:minmax(0,1fr); gap:3px; position:sticky;
+  }
+  html body .hr-shell[data-suite-motion-root] .vsky-topbar-left {
+    width:100%; box-sizing:border-box; padding-inline-end:52px; min-height:44px;
+  }
+  html body .hr-shell[data-suite-motion-root] > .vsky-topbar:has(.hr-logout-btn) .vsky-topbar-left {
+    padding-inline-end:100px;
+  }
+  html body .hr-shell[data-suite-motion-root] .vsky-brand-cluster {
+    flex:1 1 auto; min-width:0; width:100%;
+  }
+  html body .hr-shell[data-suite-motion-root] .vsky-brand {
+    min-width:0; overflow:hidden;
+  }
+  html body .hr-shell[data-suite-motion-root] .vsky-brand-name {
+    min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  html body .hr-shell[data-suite-motion-root] .vsky-topbar-right {
+    position:static; gap:3px 4px; min-height:44px;
+  }
+  html body .hr-shell[data-suite-motion-root] .vsky-topbar-right :is(.hr-copilot-launcher,.hr-logout-btn) {
+    position:absolute; top:4px; width:44px; min-width:44px; max-width:44px;
+    height:44px; min-height:44px; margin:0; padding:0; display:inline-flex;
+    align-items:center; justify-content:center;
+  }
+  html body .hr-shell[data-suite-motion-root] .vsky-topbar-right .hr-copilot-launcher {
+    right:max(10px,env(safe-area-inset-right));
+  }
+  html body .hr-shell[data-suite-motion-root] > .vsky-topbar:has(.hr-logout-btn) .hr-copilot-launcher {
+    right:calc(max(10px,env(safe-area-inset-right)) + 48px);
+  }
+  html body .hr-shell[data-suite-motion-root] .vsky-topbar-right .hr-logout-btn {
+    right:max(10px,env(safe-area-inset-right));
+  }
+  .hr-shell .hr-logout-btn .hr-logout-label { display:none; }
+  .hr-shell .hr-logout-btn .hr-logout-icon { display:block; flex:none; }
+}
+@media (max-width:420px) {
+  html body .hr-shell[data-suite-motion-root] .vsky-brand-sub { display:none; }
+}

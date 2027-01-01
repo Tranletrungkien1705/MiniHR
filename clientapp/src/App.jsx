@@ -12,7 +12,7 @@ import { PulseSubscriptionsPage } from './pages/PulseSubscriptionsPage'
 import { ChecklistsPage, PerformanceOKR, RecruitmentATS } from './pages/RecruitmentAndPerformance'
 import { EssPortalPage } from './pages/EssPortalPage'
 import DashboardPage from './pages/DashboardPage'
-import { HrChrome, HrPending } from './components/hrMotion.jsx'
+import { HrBrandMark, HrChrome, HrPending } from './components/hrMotion.jsx'
 const HrComplianceEssPage = lazy(() => import('./pages/HrComplianceEssPage').then(m => ({ default: m.HrComplianceEssPage })))
 import {
   VinaFloatingBulkBar,
@@ -88,7 +88,7 @@ function matchItem(it, pathname) {
   return it.end ? pathname === it.to : pathname === it.to || pathname.startsWith(it.to + '/')
 }
 
-function ShellLayout({ externalRefresh = 0 }) {
+function ShellLayout({ externalRefresh = 0, assistantMount, assistantOpen, onAssistantRequest }) {
   const [ssoError, setSsoError] = useState(() => {
     try { return new URLSearchParams(window.location.search).get('sso_error') || '' } catch { return '' }
   })
@@ -322,7 +322,7 @@ function ShellLayout({ externalRefresh = 0 }) {
       <VinaSkyTopbar
         brandName="MiniHR"
         brandSub="Nhân sự & Lương"
-        brandMark="MH"
+        brandIcon={<HrBrandMark />}
         onBrandClick={() => navigate('/')}
         groups={skyGroups}
         activePath={loc.pathname}
@@ -330,6 +330,18 @@ function ShellLayout({ externalRefresh = 0 }) {
         showAppSwitcher={true}
         rightSlot={
           <>
+            <button
+              type="button"
+              className="hr-top-btn hr-copilot-launcher"
+              ref={assistantMount}
+              data-suite-action
+              aria-label="Mở HrCopilot (Alt+C)"
+              aria-haspopup="dialog"
+              aria-expanded={assistantOpen}
+              onClick={onAssistantRequest}
+            >
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z" /></svg>
+            </button>
             <button type="button" className="hr-top-btn hr-cmd-btn" data-suite-action onClick={() => setCmdOpen(true)} title="Tìm nhanh (Ctrl+K)">
               <Icon name="search" size={14} /><span className="hr-cmd-label">Tìm nhanh</span><span className="hr-kbd">Ctrl+K</span>
             </button>
@@ -340,8 +352,8 @@ function ShellLayout({ externalRefresh = 0 }) {
                 <span className="hr-top-btn hr-user-pill" style={{ cursor: 'default' }} title={session.email || session.name || ''}>
                   {session.tenant ? `[${session.tenant}] ` : ''}{session.name || session.email || 'Tài khoản'}
                 </span>
-                <button type="button" className="hr-top-btn" onClick={handleLogout}>
-                  Đăng xuất
+                <button type="button" className="hr-top-btn hr-logout-btn" data-suite-action onClick={handleLogout} aria-label="Đăng xuất" title="Đăng xuất">
+                  <svg className="hr-logout-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3M15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4" /></svg><span className="hr-logout-label">Đăng xuất</span>
                 </button>
               </>
             ) : (
@@ -636,11 +648,20 @@ function OrgsRouteWrapper() {
 export default function App() {
   const [copilotRefresh, setCopilotRefresh] = useState(0)
   const [copilotToast, setCopilotToast] = useState(null)
+  const [assistantRequest, setAssistantRequest] = useState(0)
+  const [assistantOpen, setAssistantOpen] = useState(false)
+  const [assistantAvailable, setAssistantAvailable] = useState(false)
+  const assistantLauncherRef = useRef(null)
+  const assistantMount = useCallback(node => {
+    assistantLauncherRef.current = node
+    setAssistantAvailable(Boolean(node))
+  }, [])
+  const onAssistantRequest = useCallback(() => setAssistantRequest(key => key + 1), [])
 
   return (
     <VinaPageExportProvider>
       <Routes>
-        <Route path="/" element={<ShellLayout externalRefresh={copilotRefresh} />}>
+        <Route path="/" element={<ShellLayout externalRefresh={copilotRefresh} assistantMount={assistantMount} assistantOpen={assistantOpen} onAssistantRequest={onAssistantRequest} />}>
           <Route index element={<DashboardPage />} />
           <Route path="reports" element={<ReportsBI />} />
           <Route path="reports/bhxh-pit" element={<ReportsBI initialTab="bhxh" />} />
@@ -690,6 +711,7 @@ export default function App() {
 
       <VinaCopilotDrawer
         botName="HrCopilot"
+          inlinePhoneLauncher={{ requestId: assistantRequest, focusRef: assistantLauncherRef, onOpenChange: setAssistantOpen, available: assistantAvailable }}
         roleLabel="C&B · Tuyển dụng · Nhân viên"
         providerLabel="Gemini 3.5 Flash AI"
         ssoLoginUrl="/api/auth/sso/login"
